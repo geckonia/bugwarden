@@ -53,9 +53,12 @@
 //! - a pre-handshake stdin I/O error described as a hangup ("the stream
 //!   ended") rather than a failed input stream (#285);
 //! - any `serve_failure` arm deleted so its failure falls to the wildcard,
-//!   or any two of its literals exchanged. Three arms and the
-//!   `Frame::Request` literal have no row, and cannot: rmcp 3.10.0 answers
-//!   or serves every pre-`initialize` request itself,
+//!   or any two of its literals exchanged — except the two row-less
+//!   kinds, whose swap no row can see. Three arms and the
+//!   `Frame::Request` and `Frame::Notification` literals have no row, and
+//!   cannot: rmcp 3.10.0 answers or serves every pre-`initialize` request
+//!   itself, rmcp 3.12.1 drops a pre-`initialize` notification instead of
+//!   refusing it (#1506),
 //!   `ExpectedInitializeRequest(None)` is constructed nowhere in it,
 //!   `UnexpectedInitializeResponse` cannot happen while rmcp
 //!   maps this handler's own `InitializeResult` into the result it then
@@ -1113,23 +1116,22 @@ async fn stdio_a_pre_initialize_tool_call_never_logs_the_frame() {
 }
 
 #[tokio::test]
-async fn stdio_a_pre_initialize_notification_is_named_by_kind() {
-    // The other construction site: a non-request frame never reaches
-    // rmcp's `_meta` check, so this one is refused with no reply at all.
-    // The kind is the whole diagnostic — the method is not named, because
-    // `ClientRequest::CustomRequest` makes method names client free text.
+async fn stdio_a_pre_initialize_notification_is_dropped_and_initialize_completes() {
+    // rmcp 3.12.1 (#1506) drops a client notification received before the
+    // first request and keeps waiting for the committing request, instead
+    // of ending the session with `ExpectedInitializeRequest` — so a
+    // pre-`initialize` notification is no longer a handshake failure this
+    // build can name. The notification draws no reply at all: the first
+    // stdout line is still the `initialize` result, and the handshake
+    // completes when `initialize` follows. The method is named nowhere,
+    // because `ClientRequest::CustomRequest` makes method names client
+    // free text.
     let mut server = spawn_stdio();
     server.wait_for_stderr(STDIO_READY).await;
     server
         .write_frame(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
         .await;
-    server
-        .assert_bounded_handshake_failure(
-            "stdio pre-handshake notification",
-            "the first frame was a notification, not initialize",
-            None,
-        )
-        .await;
+    let _drain = initialize_and_drain(&mut server).await;
 }
 
 #[tokio::test]
