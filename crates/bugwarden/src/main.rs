@@ -559,16 +559,17 @@ fn serve_failure(error: &rmcp::service::ServerInitializeError) -> &'static str {
 
     match error {
         Failure::ExpectedInitializeRequest(Some(frame)) => match frame {
-            // Unreachable on rmcp 3.10.0: its pre-init loop answers or
-            // serves every request (`service/server.rs:573-672`), so only
-            // the three kinds below arrive here.
+            // Unreachable: rmcp's pre-init loop answers or serves every
+            // request (`service/server.rs:573-672`), and since 3.12.1
+            // (#1506) drops a pre-`initialize` notification instead of
+            // refusing it — so only the two kinds below arrive here.
             Frame::Request(_) => "the first frame was a request other than initialize",
             Frame::Notification(_) => "the first frame was a notification, not initialize",
             Frame::Response(_) => "the first frame was a response, not initialize",
             Frame::Error(_) => "the first frame was an error reply, not initialize",
         },
-        // Unreachable on rmcp 3.10.0: the one construction site
-        // (`service/server.rs:674`) passes `Some`.
+        // Unreachable on rmcp 3.12.1: the one construction site
+        // (`service/server.rs:684`) passes `Some`.
         Failure::ExpectedInitializeRequest(None) => "no first frame was received",
         // EOF before initialize. A read error and this build's own
         // frame-cap refusal reach the same variant; the caller names
