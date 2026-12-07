@@ -2938,7 +2938,7 @@ names an endpoint.
 ## rmcp 3.12 usage notes
 
 Reference source is the rmcp this workspace pins, unpacked in the local
-registry: `~/.cargo/registry/src/*/rmcp-3.12.0/` — today's version, and the
+registry: `~/.cargo/registry/src/*/rmcp-3.12.1/` — today's version, and the
 directory holding the `rmcp` package's `manifest_path` in `cargo metadata
 --format-version 1` on any day, so it follows `Cargo.lock` rather than a copy
 of it and is by construction the source this build compiles against. Every rmcp
@@ -2948,8 +2948,8 @@ routing traps), `handler/server/router/tool.rs` (`ToolRouter`, incl.
 `remove_route` / `has_route` — I13), `model.rs` and `model/serde_impl.rs`
 (`InitializeResult`, the `_meta` strip), `service.rs` (the serve loop); the
 `#[tool_router]` / `#[tool_handler]` expansions are in the sibling
-`rmcp-macros-3.12.0` tree. The published crate carries no `examples/` — those
-live upstream at the `rmcp-v3.12.0` tag — but for how this server is actually
+`rmcp-macros-3.12.1` tree. The published crate carries no `examples/` — those
+live upstream at the `rmcp-v3.12.1` tag — but for how this server is actually
 wired, `server.rs` and `main.rs` are the reference.
 
 - `rmcp = { version = "3.6", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }`
@@ -3089,7 +3089,7 @@ wired, `server.rs` and `main.rs` are the reference.
   must likewise be built in this crate rather than in the library that
   holds the HTTP client (issue #55, "Caller identity on the wire" above).
 - **rmcp trap — the handshake-free lifecycle is chosen by `_meta` shape, not
-  by `SUPPORTED_PROTOCOL_VERSIONS`.** In rmcp 3.12.0 `is_legacy_request`
+  by `SUPPORTED_PROTOCOL_VERSIONS`.** In rmcp 3.12.1 `is_legacy_request`
   (`transport/streamable_http_server/tower.rs`) returns true — the session
   path — for **every** `initialize`, whatever `protocolVersion` it names
   and whatever `_meta` it carries (rmcp #1228: an initialize request
@@ -3104,7 +3104,7 @@ wired, `server.rs` and `main.rs` are the reference.
   (`missing_required_keys(&V_2026_07_28).is_empty()`). That helper is
   called with `V_2026_07_28` as the *schema* to check, not the request's
   declared revision, so **a pre-2026 non-`initialize` with both keys still
-  hits the stateless path** (#204; re-verified on 3.12.0). Version
+  hits the stateless path** (#204; re-verified on 3.12.1). Version
   otherwise comes from the `_meta` key, falling back to the
   `MCP-Protocol-Version` header and then `2025-03-26` — no longer from
   `initialize`'s `params.protocolVersion`, which the early return already
@@ -3135,7 +3135,7 @@ wired, `server.rs` and `main.rs` are the reference.
   that did complete a handshake too.
   **rmcp trap within the trap — `RequestContext::client_info()` is not a safe
   accessor.** It falls back to `peer_info().client_info` unless
-  `peer.request_metadata_required()`, which rmcp 3.12.0 sets on exactly one path
+  `peer.request_metadata_required()`, which rmcp 3.12.1 sets on exactly one path
   (`service/server.rs:660`, the stdio first-valid-non-`discover` case) and
   never over streamable http. Since #267 that stdio path no longer sees a
   `server/discover`: the transport answers it (`stdio::DiscoverAnswering`,
@@ -3178,7 +3178,7 @@ wired, `server.rs` and `main.rs` are the reference.
   served per-request POST, which is why `client_of` never uses the convenience
   accessor.
 - **rmcp trap — over stdio, a non-`discover` first request CHOOSES the lifecycle
-  before it is answered.** `serve_server_with_ct_inner` (rmcp 3.12.0
+  before it is answered.** `serve_server_with_ct_inner` (rmcp 3.12.1
   `service/server.rs:551-735`) reads the session's lifecycle off the first
   non-`ping`, non-`discover` frame with complete `_meta` at a served revision:
   that request is taken as a commitment to the handshake-free one, and
@@ -3197,8 +3197,8 @@ wired, `server.rs` and `main.rs` are the reference.
   `ExpectedInitializeRequest` after answering, logging the whole frame on the
   way out (#261). Since #1248 rmcp answers a pre-init `discover` on a bootstrap
   peer without flipping the flag, and since #1322 it answers a `_meta`-free or
-  unserved request in-band and keeps waiting — so bare 3.12.0 no longer commits
-  on a probe nor ends the process for a refused request. Since 3.6 the same
+  unserved request in-band and keeps waiting — so bare 3.12.1 no longer commits
+  on a probe nor ends the process for a refused request. Since 3.12.1 (#1506) a client notification before the first request is dropped, not refused: the pre-init loop logs it at debug and keeps waiting, so a pre-`initialize` notification no longer ends the process either — `stdio_a_pre_initialize_notification_is_dropped_and_initialize_completes` pins the tolerance, and the `Frame::Notification` arm of `serve_failure` has no row on this version. Since 3.6 the same
   is true of a frame that is not any one JSON-RPC shape (#1283): `method`
   beside `result` or `error`, those two together, or `method` with an `id`
   of `null`, is refused -32600 in-band with no id, where 3.5 read it as the
@@ -3271,7 +3271,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `an_http_probe_never_commits_the_session_lifecycle` pins so an rmcp bump that
   changed it fails loudly.
 - **rmcp trap — `mcp-session-id` is a validated header on only one of the two
-  routes.** In rmcp 3.12.0 the session branch of `handle_post`
+  routes.** In rmcp 3.12.1 the session branch of `handle_post`
   (`transport/streamable_http_server/tower.rs`) checks the header against
   `has_session` before it routes on it, 404s an id it does not know, and
   since rmcp 3.6 (#1377) answers a session-less POST that is not
@@ -3318,7 +3318,7 @@ wired, `server.rs` and `main.rs` are the reference.
   revision. **rmcp trap — the version-shaped edits the SDK makes to a
   served result are stripping `resultType`, stripping cache hints for legacy
   peers, and filling missing cache hints.**
-  In rmcp 3.12.0 `ServerResult::strip_result_type_for_legacy_peer` (`model.rs`)
+  In rmcp 3.12.1 `ServerResult::strip_result_type_for_legacy_peer` (`model.rs`)
   edits that one field for legacy peers, `strip_cache_hints_for_legacy_peer`
   (`model.rs`) drops `ttl_ms`/`cache_scope` for them even when the handler set
   them, and `fill_missing_cache_hints` (`model.rs`, since #1308) fills absent
@@ -3331,7 +3331,7 @@ wired, `server.rs` and `main.rs` are the reference.
   ours: `RequestContext::protocol_version()` — the request's own `_meta`
   revision, else the session's negotiated one, `None` when neither — at least
   `2026-07-28`, and `None` fails toward the legacy wire shape rather than
-  toward emission. That expression is a hand-copy of the one rmcp 3.12.0
+  toward emission. That expression is a hand-copy of the one rmcp 3.12.1
   computes `is_2026_07_28_or_later` from (`handler/server.rs`): the two agree
   today by inspection, share no constant, and no test pins the agreement.
   Re-read both on every rmcp bump — if upstream's predicate moves, this build
@@ -3344,7 +3344,7 @@ wired, `server.rs` and `main.rs` are the reference.
   nothing worth caching. The exact claim, which is about listings and not
   about peers: **no `tools/list` response this handler constructs carries the
   SEP-2549 pair unless the request's revision is at least 2026-07-28.** Not
-  about peers because in rmcp 3.12.0 `DiscoverResult` (`model.rs`) declares
+  about peers because in rmcp 3.12.1 `DiscoverResult` (`model.rs`) declares
   `ttl_ms: u64` and `cache_scope: CacheScope` as non-`Option` fields with no
   `skip_serializing_if`, hard-coded to `0`/`Private` by both constructors,
   and this build serves rmcp's default `server/discover` result on both
@@ -3488,7 +3488,7 @@ wired, `server.rs` and `main.rs` are the reference.
   time; it does not stop the payload's other way out. After the stdio
   handshake rmcp runs the session loop — its own code, and with it
   `DiscoverAnswering` and `BoundedLines::poll_read` — in a spawned task,
-  and a panic there comes back from `RunningService::waiting` (rmcp 3.12.0
+  and a panic there comes back from `RunningService::waiting` (rmcp 3.12.1
   `service.rs:1167`) as tokio's `JoinError`, which quotes a string payload
   in its Display (`task N panicked with message "…"`) and in its Debug
   (`JoinError::Panic(Id(N), "…", …)`) alike. `?` on it put that text on
@@ -3611,7 +3611,7 @@ wired, `server.rs` and `main.rs` are the reference.
   behind a new knob cannot be skipped;
   `the_x_mcp_header_tripwire_fires_at_every_planted_position` is its canary,
   because a walk over zero annotations passes even when gutted. The check is
-  deliberately broader than rmcp's functional read, which in 3.12.0 is
+  deliberately broader than rmcp's functional read, which in 3.12.1 is
   every `properties` chain from the schema root, nested included since 3.6
   (#1359), string-valued and non-empty only (`collect_property_annotations`
   behind `param_header_annotations`; `validate_param_header_annotations` is
@@ -3629,7 +3629,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `x-mcp-header` on every rmcp bump.
 
   **The #116 record, closed here rather than fixed.** `ServerHandler::get_tool`
-  is still `fn get_tool(&self, name: &str) -> Option<Tool>` in 3.12.0: no
+  is still `fn get_tool(&self, name: &str) -> Option<Tool>` in 3.12.1: no
   `RequestContext`, so the schema `tower.rs` reads for `Mcp-Param-*`
   validation answers per DEPLOYMENT — the I13-pruned instance router, pinned
   by `get_tool_serves_the_pruned_instance_router_i13` — and never per
@@ -3896,7 +3896,7 @@ wired, `server.rs` and `main.rs` are the reference.
   comma-only now. An entry that is not a hostname or `host:port` — `*`, a
   scheme-carrying URL, `a;b`, a percent-encoded comma, zero-width unicode, a
   space-containing typo — is a startup error (`Cli::checked_allowed_hosts`);
-  rmcp 3.12.0's `parse_allowed_authority` would otherwise keep validation on
+  rmcp 3.12.1's `parse_allowed_authority` would otherwise keep validation on
   and store (or skip) a host no inbound `Host` matches, a silent deny-all
   discovered one 403 at a time. HTTP start logs one info line stating
   whether Host validation is on or off and, when on, the resolved list
