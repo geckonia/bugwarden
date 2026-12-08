@@ -4,7 +4,7 @@
 # transitive-only updates Dependabot never proposes (it only bumps
 # direct Cargo.toml dependencies). Runs weekly, Mondays 05:00 UTC.
 #
-# The branch is pushed and the PR opened with secrets.LOCKFILE_REFRESH_PAT
+# The branch is pushed and the PR opened with secrets.BUMP_PAT
 # (a dedicated fine-grained PAT: contents:write and
 # pull-requests:write on geckonia/bugwarden): a PR opened with
 # GITHUB_TOKEN starts no workflows, so CI would never run and the PR
@@ -50,11 +50,11 @@ jobs:
       # the secret: a missing PAT used to fail inside checkout.
       - name: Check refresh token is configured
         env:
-          REFRESH_TOKEN: ${{ secrets.LOCKFILE_REFRESH_PAT }}
-          GH_TOKEN: ${{ secrets.LOCKFILE_REFRESH_PAT }}
+          REFRESH_TOKEN: ${{ secrets.BUMP_PAT }}
+          GH_TOKEN: ${{ secrets.BUMP_PAT }}
         run: |
           if [ -z "${REFRESH_TOKEN}" ]; then
-            echo "::error::secrets.LOCKFILE_REFRESH_PAT is not set. Create a fine-grained PAT with contents:write and pull-requests:write on ${{ github.repository }} and store it as LOCKFILE_REFRESH_PAT."
+            echo "::error::secrets.BUMP_PAT is not set. Create a fine-grained PAT with contents:write and pull-requests:write on ${{ github.repository }} and store it as BUMP_PAT."
             exit 1
           fi
           # Liveness, without printing anything secret: the token must
@@ -96,13 +96,13 @@ jobs:
             case "${code}" in
               200)
                 if [ "$(jq -r '.permissions.push' "${resp_file}" 2>/dev/null)" = "true" ]; then push_ok=1; break; fi
-                echo "::error::secrets.LOCKFILE_REFRESH_PAT does not authenticate with push permission on ${{ github.repository }}. Check the PAT is alive, scoped to this repo, and carries contents:write." >&2
+                echo "::error::secrets.BUMP_PAT does not authenticate with push permission on ${{ github.repository }}. Check the PAT is alive, scoped to this repo, and carries contents:write." >&2
                 exit 1 ;;
               401)
-                echo "::error::secrets.LOCKFILE_REFRESH_PAT does not authenticate on ${{ github.repository }}. Check the PAT is alive." >&2
+                echo "::error::secrets.BUMP_PAT does not authenticate on ${{ github.repository }}. Check the PAT is alive." >&2
                 exit 1 ;;
               403)
-                echo "::error::secrets.LOCKFILE_REFRESH_PAT is refused on ${{ github.repository }} (403). Check the PAT is alive and scoped to this repo." >&2
+                echo "::error::secrets.BUMP_PAT is refused on ${{ github.repository }} (403). Check the PAT is alive and scoped to this repo." >&2
                 exit 1 ;;
               000|429|500|502|503|504)
                 if [ "${attempt}" -lt 3 ]; then echo "token liveness attempt ${attempt} got HTTP ${code}; retrying..." >&2; sleep 10; fi ;;
@@ -112,7 +112,7 @@ jobs:
             esac
           done
           if [ -z "${push_ok}" ]; then
-            echo "::error::could not verify secrets.LOCKFILE_REFRESH_PAT after 3 attempts; the API may be unreachable." >&2
+            echo "::error::could not verify secrets.BUMP_PAT after 3 attempts; the API may be unreachable." >&2
             exit 1
           fi
           pr_write_ok=""
@@ -129,10 +129,10 @@ jobs:
                 # pull-requests:write check.
                 pr_write_ok=1; break ;;
               403)
-                echo "::error::secrets.LOCKFILE_REFRESH_PAT lacks pull-requests:write on ${{ github.repository }}. PR creation was refused (403). Add pull-requests:write to the PAT." >&2
+                echo "::error::secrets.BUMP_PAT lacks pull-requests:write on ${{ github.repository }}. PR creation was refused (403). Add pull-requests:write to the PAT." >&2
                 exit 1 ;;
               401)
-                echo "::error::secrets.LOCKFILE_REFRESH_PAT does not authenticate on ${{ github.repository }}. Check the PAT is alive." >&2
+                echo "::error::secrets.BUMP_PAT does not authenticate on ${{ github.repository }}. Check the PAT is alive." >&2
                 exit 1 ;;
               000|429|500|502|503|504)
                 if [ "${attempt}" -lt 3 ]; then echo "PR-scope probe attempt ${attempt} got HTTP ${code}; retrying..." >&2; sleep 10; fi ;;
@@ -142,7 +142,7 @@ jobs:
             esac
           done
           if [ -z "${pr_write_ok}" ]; then
-            echo "::error::could not verify pull-requests:write for secrets.LOCKFILE_REFRESH_PAT after 3 attempts; the API may be unreachable." >&2
+            echo "::error::could not verify pull-requests:write for secrets.BUMP_PAT after 3 attempts; the API may be unreachable." >&2
             exit 1
           fi
       # Pinned to the v7 tag commit so the action stays fixed;
@@ -179,7 +179,7 @@ jobs:
           # this step only (not the job): it runs after all
           # third-party actions, and checkout persisted no
           # credentials, so the PAT is never visible to them.
-          GH_TOKEN: ${{ secrets.LOCKFILE_REFRESH_PAT }}
+          GH_TOKEN: ${{ secrets.BUMP_PAT }}
         run: |
           set -euo pipefail
           # Fail closed on an empty default branch: every
