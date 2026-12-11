@@ -23,7 +23,7 @@ use bugwarden_core::custom_fields::{
     candidate_ids, custom_links, CustomFieldKind, FieldTypeCache, LOOKUP_CHUNK,
 };
 use bugwarden_core::guard::{Guard, SearchRequest, SearchWindow};
-use bugwarden_core::policy::{Access, Action, Capability, IdentitySource};
+use bugwarden_core::policy::{Access, Action, Capability, IdentitySource, Policy};
 use bugwarden_core::quoted::QuotedError;
 use jiff::Timestamp;
 use rmcp::{
@@ -446,6 +446,52 @@ const UPSTREAM_HINTS: &[UpstreamHint] = &[
     UpstreamHint::any_reach("add_cc_to_bug", &[109], PRODUCT_EDIT_DENIED),
     UpstreamHint::any_reach("mark_as_duplicate", &[109], PRODUCT_EDIT_DENIED),
 ];
+
+/// The hints `create_bug` may append to its refusal, keyed on Bugzilla's
+/// code. Consulted only when nothing is left to hide (#475): see
+/// [`create_hint`].
+const CREATE_HINTS: &[(&[i64], &str)] = &[
+    (&[50], "A field Bugzilla requires is empty."),
+    (
+        &[51],
+        "Bugzilla does not know one of the named values, such as the component, the version, a keyword or a severity; bugzilla_products and bug_fields list the legal ones.",
+    ),
+    (
+        &[104],
+        "Bugzilla rejected a field value as not legal or too long; bug_fields lists the legal values.",
+    ),
+    (
+        &[105],
+        "The component is empty; bugzilla_products lists the components.",
+    ),
+    (
+        &[106],
+        "Bugzilla does not accept new bugs in this product from the account in use: the product is unknown, closed for new bugs, or not open to the account.",
+    ),
+    (&[107], "The summary is empty."),
+];
+
+/// The hint a refused create may carry for Bugzilla's `code`. Only when
+/// the policy has no rules, so the verdict follows from what
+/// `mcp_server_info` reports, and discovery is on with neither catalog
+/// tool nor `mcp_server_info` disabled, so what the codes reveal is
+/// already listed; never for a request with custom fields, which can make
+/// Bugzilla consult other bugs.
+fn create_hint(policy: &Policy, has_custom_fields: bool, code: i64) -> Option<&'static str> {
+    let disabled = |tool: &str| policy.global.disabled_tools.iter().any(|t| t == tool);
+    if !policy.rules.is_empty()
+        || !policy.global.allow_discovery
+        || has_custom_fields
+        || DISCOVERY_TOOLS.iter().any(|tool| disabled(tool))
+        || disabled("mcp_server_info")
+    {
+        return None;
+    }
+    CREATE_HINTS
+        .iter()
+        .find(|(codes, _)| codes.contains(&code))
+        .map(|(_, text)| *text)
+}
 
 /// The hint `tool`'s failure may carry for Bugzilla's `code` at `reach`.
 /// No HTTP-status parameter on purpose: Bugzilla's REST layer maps the
@@ -4112,7 +4158,7 @@ impl BugWarden {
     }
 
     #[tool(
-        description = "File a new bug. Before anything is created, the request is checked against server policy in the form Bugzilla will file it (the names the policy reads trimmed, control characters in the summary turned into spaces), and exactly that checked form is what gets filed, so a product or component the policy withholds by name is refused. Accepts custom 'cf_*' fields for products with mandatory entry fields; a custom field that holds a bug id takes a numeric bug id, which must be accessible through this server, or an empty value to leave it unset. Returns the new bug id on success.",
+        description = "File a new bug. Before anything is created, the request is checked against server policy in the form Bugzilla will file it (the names the policy reads trimmed, control characters in the summary turned into spaces), and exactly that checked form is what gets filed, so a product or component the policy withholds by name is refused. Accepts custom 'cf_*' fields for products with mandatory entry fields; a custom field that holds a bug id takes a numeric bug id, which must be accessible through this server, or an empty value to leave it unset. Returns the new bug id on success. A refusal also covers Bugzilla rejecting the input; where the server can say so without disclosing its policy, a second line names what Bugzilla rejected.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -4244,12 +4290,22 @@ impl BugWarden {
                 v,
             )),
             Err(e) => {
-                // Uniform with the policy refusal above (see that comment);
-                // Bugzilla's message is logged server-side only — it can say
-                // whether a product or component exists.
+                // Uniform with the policy refusal above (see that comment)
+                // unless nothing is left to hide (`create_hint`); Bugzilla's
+                // message is logged server-side only.
                 note_code(scope.audit(), &e);
                 tracing::warn!(error = ?QuotedError(&e), "create_bug: upstream refused");
-                Ok(err_text(Guard::create_denial()))
+                let code = e
+                    .downcast_ref::<bugwarden_core::client::BugzillaError>()
+                    .and_then(|bz| bz.code());
+                let mut text = Guard::create_denial();
+                if let Some(hint) = code
+                    .and_then(|code| create_hint(&self.guard.policy, custom_fields.is_some(), code))
+                {
+                    text.push('\n');
+                    text.push_str(hint);
+                }
+                Ok(err_text(text))
             }
         }
     }
@@ -7809,7 +7865,7 @@ mod tests {
     }
 
     #[test]
-    fn create_bug_and_add_attachment_never_get_a_hint() {
+    fn create_bug_and_add_attachment_are_not_in_the_update_table() {
         for tool in ["create_bug", "add_attachment"] {
             assert!(
                 !UPSTREAM_HINTS.iter().any(|row| row.tool == tool),
@@ -7822,6 +7878,44 @@ mod tests {
                     assert_eq!(upstream_hint(tool, code, reach), None, "{tool} {code}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn create_hint_needs_no_rules_discovery_on_and_no_custom_fields() {
+        let open = Policy::from_toml_str("[global]\nallow_discovery = true\n").unwrap();
+        let closed = Policy::from_toml_str("").unwrap();
+        let ruled = Policy::from_toml_str(
+            "[global]\nallow_discovery = true\n[[rule]]\nname = \"r\"\naction = \"allow\"\n",
+        )
+        .unwrap();
+        for code in [50, 51, 104, 105, 106, 107] {
+            assert!(create_hint(&open, false, code).is_some(), "{code}");
+            assert_eq!(create_hint(&open, true, code), None, "{code} custom");
+            assert_eq!(
+                create_hint(&closed, false, code),
+                None,
+                "{code} discovery off"
+            );
+            assert_eq!(create_hint(&ruled, false, code), None, "{code} ruled");
+            for tool in ["bugzilla_products", "bug_fields", "mcp_server_info"] {
+                let without = Policy::from_toml_str(&format!(
+                    "[global]\nallow_discovery = true\ndisabled_tools = [\"{tool}\"]\n"
+                ))
+                .unwrap();
+                assert_eq!(create_hint(&without, false, code), None, "{code} {tool}");
+            }
+        }
+        for code in [100, 101, 102, 116, 118, 120, 300, 410, 504, 32000, -32000] {
+            assert_eq!(create_hint(&open, false, code), None, "{code}");
+        }
+        for (_, text) in CREATE_HINTS {
+            assert!(
+                !text
+                    .chars()
+                    .any(|c| c.is_ascii_digit() || c == '#' || c == '\n'),
+                "{text}"
+            );
         }
     }
 

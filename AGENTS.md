@@ -79,7 +79,8 @@ one of them, and CI failures are never a reason to relax them.
   records. A new field that can carry a bug id extends the scrub.
 - A write tool's upstream failure never carries Bugzilla's error text: its
   fixed first line, plus at most one hint from the code-keyed table in
-  `server.rs` (`UPSTREAM_HINTS`, #323).
+  `server.rs` (`UPSTREAM_HINTS`, #323; `create_bug` has its own,
+  `CREATE_HINTS`, used only when nothing is left to hide, #475).
 - **The audit stream is never reachable through any MCP surface** (I15) — no
   tool, resource, or prompt may read, list, or replay it.
 - The discovery tools `bugzilla_products` and `bug_fields` return Bugzilla
