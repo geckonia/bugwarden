@@ -262,6 +262,125 @@ async fn create_bug_policy_and_upstream_refusals_are_indistinguishable() {
     );
 }
 
+/// Mount a create POST that Bugzilla refuses with `code`, once, carrying
+/// the message Bugzilla 5.2 sends with that code.
+async fn mount_create_refusal(mock: &MockServer, code: i64) {
+    let message = match code {
+        50 => "You must specify a product.",
+        51 => "There is no component named 'core' in the 'openSUSE' product.",
+        104 => "There is no severity named 'huge'.",
+        105 => "You must choose a component.",
+        106 => "There is no product named 'openSUSE', or you may not enter bugs into it.",
+        107 => "You must enter a summary for this bug.",
+        _ => "Bugzilla refused the request.",
+    };
+    Mock::given(method("POST"))
+        .and(path("/rest/bug"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": true,
+            "code": code,
+            "message": message
+        })))
+        .expect(1)
+        .mount(mock)
+        .await;
+}
+
+const NO_RULES_DISCOVERY_ON: &str = "[global]\nallow_discovery = true\n";
+
+#[tokio::test]
+async fn create_bug_names_the_rejected_input_when_nothing_is_left_to_hide() {
+    // No rules: the verdict follows from what mcp_server_info reports.
+    // Discovery on: the catalog is already listed. So Bugzilla's code may
+    // select a fixed hint under the unchanged first line; its text never.
+    for (code, needle) in [
+        (50, "requires"),
+        (51, "the component"),
+        (104, "not legal"),
+        (105, "component is empty"),
+        (106, "product"),
+        (107, "summary"),
+    ] {
+        let mock = MockServer::start().await;
+        mount_create_refusal(&mock, code).await;
+        let client = client_for(NO_RULES_DISCOVERY_ON, &mock).await;
+        let failed = call(&client, "create_bug", create_args("openSUSE")).await;
+        assert!(is_error(&failed), "{code}: still a refusal");
+        let text = text_of(&failed);
+        let (first, hint) = text
+            .split_once('\n')
+            .unwrap_or_else(|| panic!("{code}: no hint line in {text:?}"));
+        assert_eq!(first, CREATE_DENIAL, "{code}: the first line is unchanged");
+        assert!(hint.contains(needle), "{code}: {hint:?}");
+        for leaked in ["You must", "There is no"] {
+            assert!(!text.contains(leaked), "{code}: Bugzilla's text leaked");
+        }
+        assert_eq!(
+            mock.received_requests().await.unwrap().len(),
+            1,
+            "{code}: the POST alone"
+        );
+    }
+    // An empty custom_fields object adds nothing to the request, so it
+    // does not withhold the hint.
+    let mock = MockServer::start().await;
+    mount_create_refusal(&mock, 51).await;
+    let client = client_for(NO_RULES_DISCOVERY_ON, &mock).await;
+    let mut args = create_args("openSUSE");
+    args["custom_fields"] = json!({});
+    let failed = call(&client, "create_bug", args).await;
+    assert!(text_of(&failed).contains('\n'), "{:?}", text_of(&failed));
+}
+
+#[tokio::test]
+async fn create_bug_stays_uniform_whenever_something_is_left_to_hide() {
+    // A rule (a policy to protect), discovery off (a catalog to protect),
+    // or a custom field (Bugzilla may consult other bugs): one text.
+    let cases = [
+        ("[global]\nallow_discovery = false\n", None),
+        (
+            "[global]\nallow_discovery = true\n\
+             [[rule]]\nname = \"r\"\naction = \"allow\"\n[rule.match]\nproducts = [\"*\"]\n",
+            None,
+        ),
+        (
+            NO_RULES_DISCOVERY_ON,
+            Some(json!({ "cf_fixed_in": "1.2.3" })),
+        ),
+        // Discovery on but a catalog tool disabled: the catalog is withheld.
+        (
+            "[global]\nallow_discovery = true\ndisabled_tools = [\"bugzilla_products\"]\n",
+            None,
+        ),
+    ];
+    for (policy, custom) in cases {
+        for code in [50, 51, 104, 105, 106, 107] {
+            let mock = MockServer::start().await;
+            mount_create_refusal(&mock, code).await;
+            let mut args = create_args("openSUSE");
+            if let Some(cf) = &custom {
+                mount_field_types(&mock, &[("cf_fixed_in", 1)]).await;
+                args["custom_fields"] = cf.clone();
+            }
+            let client = client_for(policy, &mock).await;
+            let failed = call(&client, "create_bug", args).await;
+            assert_eq!(
+                text_of(&failed),
+                CREATE_DENIAL,
+                "{policy:?} {custom:?} {code}"
+            );
+        }
+    }
+    // A code outside the list stays uniform even when nothing is hidden.
+    for code in [101, 102, 116, 120, 32000] {
+        let mock = MockServer::start().await;
+        mount_create_refusal(&mock, code).await;
+        let client = client_for(NO_RULES_DISCOVERY_ON, &mock).await;
+        let failed = call(&client, "create_bug", create_args("openSUSE")).await;
+        assert_eq!(text_of(&failed), CREATE_DENIAL, "{code}");
+    }
+}
+
 #[tokio::test]
 async fn create_bug_success_reaches_bugzilla_untouched() {
     let mock = MockServer::start().await;

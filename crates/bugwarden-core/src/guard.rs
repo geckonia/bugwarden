@@ -1356,7 +1356,8 @@ impl Guard {
     /// refusal and for an upstream failure: two texts would let a client
     /// send an always-invalid request (a bogus `version`, say) and read the
     /// policy off which refusal came back, creating nothing and paying
-    /// nothing.
+    /// nothing. The one addition is a hint line under it when nothing is
+    /// left to hide (#475, `create_hint` in the binary crate).
     pub fn create_denial() -> String {
         "Filing this bug is not permitted through this server".to_string()
     }
