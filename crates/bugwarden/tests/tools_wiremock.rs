@@ -195,6 +195,49 @@ fn attachment_args(bug_id: u64, data: &str) -> Value {
     })
 }
 
+#[tokio::test]
+async fn bug_info_keeps_other_bodies_when_one_bug_becomes_unavailable() {
+    let mock = MockServer::start().await;
+    for id in [7, 8] {
+        mount_classify(&mock, world_readable_bug(id)).await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7,8"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": true, "code": 102, "message": "Do not disclose this"
+        })))
+        .with_priority(2)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7,8"))
+        .and(query_param("permissive", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "bugs": [world_readable_bug(7)],
+            "faults": [{"id": 8, "faultCode": 102, "faultString": "Do not disclose this"}]
+        })))
+        .with_priority(1)
+        .mount(&mock)
+        .await;
+    let client = client_for("", &mock).await;
+    let result = call(
+        &client,
+        "bug_info",
+        json!({"bug_ids": [7, 8], "include_fields": "id"}),
+    )
+    .await;
+    let body: Value = serde_json::from_str(&text_of(&result)).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "bugs": [{"id": 7}],
+            "restricted": [{"id": 8, "note": "Bug 8 is not accessible through this server"}]
+        })
+    );
+}
+
 // ---------- create_bug (HIGH-1 / HIGH-2) ----------
 
 #[tokio::test]

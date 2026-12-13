@@ -361,7 +361,7 @@ impl BugWarden {
             .collect();
         let mut full: BTreeMap<u64, Value> = BTreeMap::new();
         if !read_ids.is_empty() {
-            match self.bz.get_bugs(scope.key(), &read_ids, None).await {
+            match self.bz.get_bug_bodies(scope.key(), &read_ids).await {
                 Ok(envelope) => {
                     if let Some(arr) = envelope.get("bugs").and_then(Value::as_array) {
                         for bug in arr {
@@ -378,7 +378,7 @@ impl BugWarden {
                     // distinction I2 exists to erase. The ids simply stay
                     // absent from `full` and fall to the uniform denial
                     // below, which is also what a fetch failure should look
-                    // like (I4) — one bad body no longer voids the call.
+                    // like (I4). Only a request-wide failure reaches here.
                     tracing::warn!(error = ?QuotedError(&e), "bug_info: body fetch failed");
                 }
             }
