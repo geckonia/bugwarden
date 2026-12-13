@@ -41,7 +41,9 @@ Dependency direction: `bugwarden -> bugwarden-core`, never the reverse.
   failures of the write tools". The six read tools with an upstream leg —
   list_attachments, summarize_bug, quicksearch_syntax, bugzilla_server_info,
   bugzilla_products and bug_fields — answer their fixed line alone, no
-  hint — see "Upstream failures of the read tools" (issue #338). The handshake instructions carry the client-facing form of this finality, widened to every call completing in its one reply with nothing to poll, no retry in a loop, and read-back-before-re-issuing on a write failure or client timeout (#315).
+    hint — see "Upstream failures of the read tools" (issue #338). `move_bug`
+    uses a single move refusal for a missing or denied source, a refused
+    destination, and an upstream failure; see "Moving a bug". The handshake instructions carry the client-facing form of this finality, widened to every call completing in its one reply with nothing to poll, no retry in a loop, and read-back-before-re-issuing on a write failure or client timeout (#315).
 - **I3** Search filtering is silent: counts of dropped/filtered results are
   never returned to the client (server-side debug logging is fine).
 - **I4** Fail closed: classification-fetch failure, bug absent from the
@@ -403,6 +405,7 @@ pub struct GlobalGuards {
     #[serde(default)] pub allow_private_comments: bool, // default false
     #[serde(default)] pub read_only: bool,
     #[serde(default)] pub disabled_tools: Vec<String>,
+    #[serde(default)] pub allow_moves: bool,
     // Cap on download_attachment content (decoded bytes); 0 = no cap.
     // serde default AND the hand-written `Default` impl are BOTH 2 MiB — a
     // derived Default would zero it, silently removing the cap (fail open).
@@ -1364,6 +1367,7 @@ constraints the model must know.
 
 | tool | params (schemars struct) | guard capability | notes |
 |---|---|---|---|
+| move_bug | bug_id, product, component, version, target_milestone? | move on both source and prospective destination | opt-in with `global.allow_moves`; see "Moving a bug"; `move_bug: fixed acknowledgement, no bug data` |
 | bug_info | bug_ids: Vec<u64>, include_fields?: String (comma-separated; `id` is always included), detail?: bool — mutually exclusive | per-id: Read => full, else Summary => redacted, else restricted entry | envelope `{"bugs":[..], "restricted":[{"id":N,"note":denial(N)}]}`; full fetch only for Read-granted ids. Every fetched body is RE-CLASSIFIED before it is served (assemble_bug_info): the verdict came from the classification fetch and the body from a later request, so a bug embargoed in between must not be served on the stale verdict (TOCTOU; same reason download_attachment re-checks). Costs no request — the body is a superset of CLASSIFY_FIELDS — and a body that now earns only summary is served as the summary view, one that earns nothing becomes the uniform restricted entry. A failed body fetch is logged server-side ONLY and leaves those ids restricted: Bugzilla's message names the bug and says whether it exists, so forwarding it would undo I2. The optional projection (`include_fields` via project_fields, `_redacted`-preserving; or    `detail=false` dropping every `*_detail` key, which duplicate the plain account fields with real_name/id/email expanded — measured 44-48% of a full bug's serialized size — and `comment_count` dropped on every path, projected or full (I5)) is the LAST step before serving, applied to the re-checked bodies after the verdict (I4/I8) and before link scrubbing: a field not served is never assessed, and the `restricted` entries are never projected (I2) |
 | bug_history | id, new_since?: jiff::Timestamp, head?: u32, tail?: u32 | history | a history recording a change to a `cf_` field first learns those fields' kinds (`FieldTypeCache::kinds`, cache-first, with no request when the history names no `cf_` field — see "Custom field types") so a Bug ID custom field change is scrubbed like a `depends_on` one and a free-text field's digits are left alone (I14; a failed lookup reads the field leniently, which only narrows what is served); head/tail window the SCRUBBED history (first/last N entries; head + tail >= the entry count keeps everything): with either set the response is an envelope `{"history": [...], "truncation": {"omitted_entries": N, "shown_entries": M}}` instead of the bare array; a window that actually omits entries is audited as a `history_window` redaction, which PRESERVES the granting rule (the client asked for less; no rule decided it — see "The `guard.rule` encoding"). The window runs on the post-scrub (I14) list — `omitted_entries` counts only entries the client may see, so a scrub-dropped entry cannot leak by arithmetic (I3). `head: 0` / `tail: 0` omit everything; a zero is a window of zero entries, never "no limit" (absent is the only "no limit"). Documented exception: a non-array `history` from upstream is served unchanged and WITHOUT the envelope — a presentation control must not drop an odd shape; `Guard::scrub_history` likewise early-returns on a non-array, so that shape is unscrubbed (pre-existing) |
 | bug_comments | id, include_private: bool = false, new_since?, head?: u32, tail?: u32, max_comment_chars?: u32 | comments | filter_comments applied (I5). Optional windowing: with ANY of head/tail/max_comment_chars set the response is an envelope `{"comments":[..], "truncation":{"omitted_comments":N,"shown_comments":M}}`, else the bare array it always was. Windowing runs LAST, on the post-filter (I5), post-duplicate-marker-scrub (I14) list — `omitted_comments` counts only comments the client may see, so private-comment existence cannot leak by arithmetic. head keeps the first N (comment 0 is the report), tail the last N; overlap keeps everything and omits nothing. A comment capped by max_comment_chars carries a sibling `text_truncated: {"shown_chars","total_chars"}` — never an in-text marker, which free-form comment text would absorb. The name is max_comment_chars, not download_attachment's max_chars, on purpose: same unit, different scope — this caps EACH comment, that caps the WHOLE response — so do not converge the two into one name. summarize_bug is deliberately NOT windowed (its prompt needs every comment). Audit: `note_redacted_client_window("comments_window")` when omission or a cap actually fired — that note PRESERVES the granting rule, unlike the I5 suppression noted beside it (see "The `guard.rule` encoding") |
@@ -1692,7 +1696,7 @@ Withheld, deliberately:
 
 | REST param | why |
 |---|---|
-| `product`, `component` | the reclassification levers: they change which guard rules match *and* which Bugzilla groups apply server-side. If ever exposed, that wants its own design (and probably its own capability) — a follow-up issue, not this surface. |
+| `product`, `component` | reclassification levers; only `move_bug` may change them. |
 | `groups` (add/remove) | directly edits the confidentiality boundary the guard exists to respect. |
 | `is_cc_accessible`, `is_creator_accessible`, `comment_is_private` | confidentiality toggles, same reasoning. |
 | `flags` | instance-specific approval workflows with high blast radius; own design if ever needed. |
@@ -1744,6 +1748,46 @@ instance vocabulary — the same class as the already-allowlisted
 `keywords` and `version` — and are audit-recorded by value, so the
 keyword that hid a bug is recoverable from the audit stream no matter
 which tool wrote it.
+
+### Moving a bug (issue #478)
+
+`move_bug` takes one bug ID, a product, component and version, and an
+optional `target_milestone`. Bugzilla may require a milestone valid in
+the target product. There is no `groups`, comment or custom-field input.
+`global.allow_moves` defaults to false and removes the route when off.
+Read-only mode and `global.disabled_tools` remove it too (I13). An
+enabled tool requires `move` on both the current and prospective bug;
+`fields` does not imply it, and an ordinary `allow` grants it only for
+use on a server whose operator enabled moves.
+
+Both ends use the ordinary access rules (I1, I4). The destination starts
+from the assessed source, retaining its age and creator relationship.
+The source must carry product and component names. Replace them with
+names confirmed exactly by a fresh Bugzilla catalog lookup. A name match
+must be exact because Bugzilla's database can accept spellings the guard
+would classify differently. Pass those same names into the single update.
+Treat prospective groups as unknown: Bugzilla can add mandatory groups
+or remove invalid ones when the product changes. A consulted rule that
+depends on the unknown groups fails closed. Operators enabling moves
+authorize Bugzilla's normal group and notification changes; the guard
+does not set either.
+
+The REST update has no atomic compare-and-set against the assessment.
+As with other writes, a concurrent change after classification can
+invalidate the snapshot. A move can also make the bug inaccessible to
+the authenticated Bugzilla account; success does not promise that the
+same account can move it back.
+
+Every attempt that reaches assessment makes a source lookup and a
+destination catalog lookup, followed by either the PUT or a padding
+lookup of bug 0. Identity resolution uses the ordinary once-per-call
+rule. Missing/denied source, denied or unverified destination and
+upstream refusal share the fixed `Failed to move bug` line. The #475
+catalog hint exception applies only after both ends pass, with no rules
+and discovery and server-info tools exposed. No upstream text or
+update envelope is returned. The audit stream captures the assessed
+source and verified destination product/component as bounded vocabulary
+in the optional `guard.bug_move` field.
 
 ## CLI (crates/bugwarden/src/config.rs)
 

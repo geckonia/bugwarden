@@ -104,11 +104,13 @@ pub enum Capability {
     /// Distinct from [`Capability::Attachments`], which is the read side
     /// (listing metadata and downloading content).
     Attach,
+    /// Write: move an existing bug, with grants on both ends of the move.
+    Move,
 }
 
 impl Capability {
     /// Every capability, in declaration order. Used to expand `allow` grants.
-    pub const ALL: [Capability; 13] = [
+    pub const ALL: [Capability; 14] = [
         Capability::Read,
         Capability::Summary,
         Capability::Comments,
@@ -122,6 +124,7 @@ impl Capability {
         Capability::Deps,
         Capability::Create,
         Capability::Attach,
+        Capability::Move,
     ];
 
     /// Whether this capability permits mutating Bugzilla state.
@@ -140,6 +143,7 @@ impl Capability {
                 | Capability::Deps
                 | Capability::Create
                 | Capability::Attach
+                | Capability::Move
         )
     }
 }
@@ -611,6 +615,9 @@ pub struct GlobalGuards {
     /// policy-enumeration oracle.
     #[serde(default)]
     pub allow_discovery: bool,
+    /// Enable reclassification of existing bugs through the guarded move tool.
+    #[serde(default)]
+    pub allow_moves: bool,
 }
 
 fn default_max_attachment_bytes() -> u64 {
@@ -630,6 +637,7 @@ impl Default for GlobalGuards {
             identity_source: IdentitySource::default(),
             identity_login: None,
             allow_discovery: false,
+            allow_moves: false,
         }
     }
 }
@@ -1324,10 +1332,10 @@ mod tests {
     // ---------- Capability ----------
 
     #[test]
-    fn capability_all_lists_thirteen_unique() {
-        assert_eq!(Capability::ALL.len(), 13);
+    fn capability_all_lists_fourteen_unique() {
+        assert_eq!(Capability::ALL.len(), 14);
         let set: BTreeSet<_> = Capability::ALL.iter().copied().collect();
-        assert_eq!(set.len(), 13);
+        assert_eq!(set.len(), 14);
     }
 
     #[test]
@@ -1348,6 +1356,7 @@ mod tests {
                 Capability::Deps,
                 Capability::Create,
                 Capability::Attach,
+                Capability::Move,
             ]
         );
         for c in [
@@ -2802,7 +2811,7 @@ products = ["SUSE*"]
         match &access {
             Access::Granted { caps, rule } => {
                 assert_eq!(rule, "default");
-                assert_eq!(caps.len(), 13);
+                assert_eq!(caps.len(), Capability::ALL.len());
             }
             other => panic!("expected grant, got {other:?}"),
         }
@@ -3086,14 +3095,14 @@ capabilities = ["summary", "comment", "status"]
     }
 
     #[test]
-    fn read_only_strips_create_and_attach() {
+    fn read_only_strips_create_attach_and_move() {
         // Named explicitly (not via is_write) so a miscategorised capability
-        // cannot make this vacuously true: filing bugs and uploading
-        // attachments are writes, and read-only must strip them.
+        // cannot make this vacuously true.
         let p = Policy::from_toml_str("[global]\nread_only = true\n").unwrap();
         let access = p.classify(&meta(), now(), Operation::Access);
         assert!(!access.allows(Capability::Create));
         assert!(!access.allows(Capability::Attach));
+        assert!(!access.allows(Capability::Move));
         // Their read-side counterpart survives.
         assert!(access.allows(Capability::Attachments));
     }
@@ -3117,18 +3126,19 @@ capabilities = ["comment"]
     }
 
     #[test]
-    fn restrict_can_grant_create_and_attach_by_name() {
-        // Pins the operator-facing TOML spelling of the two capabilities.
+    fn restrict_can_grant_create_attach_and_move_by_name() {
+        // Pins the operator-facing TOML spellings.
         let s = r#"
 [[rule]]
 name = "filers"
 action = "restrict"
-capabilities = ["summary", "create", "attach"]
+capabilities = ["summary", "create", "attach", "move"]
 "#;
         let p = Policy::from_toml_str(s).unwrap();
         let access = p.classify(&meta(), now(), Operation::Access);
         assert!(access.allows(Capability::Create));
         assert!(access.allows(Capability::Attach));
+        assert!(access.allows(Capability::Move));
         assert!(!access.allows(Capability::Read));
         assert!(!access.allows(Capability::Attachments));
     }

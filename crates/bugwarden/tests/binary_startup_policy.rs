@@ -175,8 +175,11 @@ impl Server {
 /// reads it.
 fn policy_file(dir: &Path, read_only: bool) -> PathBuf {
     let path = dir.join(format!("policy-read-only-{read_only}.toml"));
-    std::fs::write(&path, format!("[global]\nread_only = {read_only}\n"))
-        .expect("the policy file must be writable");
+    std::fs::write(
+        &path,
+        format!("[global]\nread_only = {read_only}\nallow_moves = true\n"),
+    )
+    .expect("the policy file must be writable");
     path
 }
 

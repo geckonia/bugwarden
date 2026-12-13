@@ -1296,6 +1296,23 @@ impl Guard {
             .allows(Capability::Create)
     }
 
+    /// Classify a move's destination using the assessed source and verified
+    /// catalog names. Bugzilla can change group membership during the move.
+    pub fn classify_move_destination(
+        &self,
+        source: &Value,
+        caller: Option<&str>,
+        product: &str,
+        component: &str,
+    ) -> Access {
+        let mut meta = BugMeta::from_json(source, caller);
+        meta.product = Some(product.to_owned());
+        meta.components = Some(vec![component.to_owned()]);
+        meta.groups = None;
+        self.policy
+            .classify(&meta, Timestamp::now(), Operation::Access)
+    }
+
     /// Resolve the caller's login for this tool call, lazily.
     ///
     /// Contract (see DESIGN.md, "Identity resolution"):

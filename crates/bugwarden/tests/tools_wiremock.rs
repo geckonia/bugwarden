@@ -238,6 +238,108 @@ async fn bug_info_keeps_other_bodies_when_one_bug_becomes_unavailable() {
     );
 }
 
+#[tokio::test]
+async fn move_bug_checks_both_ends_and_keeps_refusals_uniform() {
+    let args = json!({
+        "bug_id": 7,
+        "product": "SUSE Linux",
+        "component": "Basesystem",
+        "version": "16.1",
+        "target_milestone": "GA",
+    });
+    let base = "default_action = \"allow\"\n[global]\nallow_moves = true\n";
+    let cases = [
+        ("success", "", "SUSE Linux", true, true, 200),
+        (
+            "source denied",
+            "[[rule]]\nname = \"source\"\naction = \"deny\"\n[rule.match]\nproducts = [\"openSUSE\"]\n",
+            "SUSE Linux", true, false, 200,
+        ),
+        (
+            "destination denied",
+            "[[rule]]\nname = \"destination\"\naction = \"deny\"\noperations = [\"access\"]\n[rule.match]\ncomponents = [\"Basesystem\"]\n",
+            "SUSE Linux", true, false, 200,
+        ),
+        (
+            "destination groups unknown",
+            "[[rule]]\nname = \"groups\"\naction = \"deny\"\n[rule.match]\ngroup_restricted = true\n",
+            "SUSE Linux", true, false, 200,
+        ),
+        (
+            "fields is not move",
+            "[[rule]]\nname = \"fields\"\naction = \"restrict\"\ncapabilities = [\"fields\"]\n",
+            "SUSE Linux", true, false, 200,
+        ),
+        ("source missing", "", "SUSE Linux", false, false, 200),
+        ("noncanonical product", "", "Suse Linux", true, false, 200),
+        ("upstream refused", "", "SUSE Linux", true, true, 400),
+    ];
+    for (case, rule, catalog_name, source_exists, writes, status) in cases {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/product"))
+            .and(query_param("names", "SUSE Linux"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "products": [{"name": catalog_name, "components": [{"name": "Basesystem"}]}]
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        if source_exists {
+            mount_classify(&mock, world_readable_bug(7)).await;
+        } else {
+            Mock::given(method("GET"))
+                .and(path("/rest/bug"))
+                .and(query_param("id", "7"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs": []})))
+                .expect(1)
+                .mount(&mock)
+                .await;
+        }
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs": []})))
+            .expect(u64::from(!writes))
+            .mount(&mock)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/7"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(if status == 200 {
+                    json!({"bugs": [{"id": 7, "changes": {"depends_on": {"added": 99}}}]})
+                } else {
+                    json!({"error": true, "code": 51, "message": "Do not disclose this"})
+                }),
+            )
+            .expect(u64::from(writes))
+            .mount(&mock)
+            .await;
+        let client = client_for(&format!("{base}{rule}"), &mock).await;
+        let reply = call(&client, "move_bug", args.clone()).await;
+        if case == "success" {
+            assert!(!is_error(&reply));
+            assert_eq!(text_of(&reply), "Bug moved");
+            let requests = mock.received_requests().await.unwrap();
+            let update = requests
+                .iter()
+                .find(|r| r.method.as_str() == "PUT")
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&update.body).unwrap(),
+                json!({
+                    "product": "SUSE Linux", "component": "Basesystem",
+                    "version": "16.1", "target_milestone": "GA"
+                })
+            );
+        } else {
+            assert!(is_error(&reply), "{case}");
+            assert_eq!(text_of(&reply), "Failed to move bug", "{case}");
+        }
+        assert_eq!(mock.received_requests().await.unwrap().len(), 3, "{case}");
+    }
+}
+
 // ---------- create_bug (HIGH-1 / HIGH-2) ----------
 
 #[tokio::test]

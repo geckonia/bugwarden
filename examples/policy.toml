@@ -111,6 +111,10 @@ read_only = false
 # themselves confidential. Default: false.
 #allow_discovery = false
 
+# Exposes move_bug, which requires a move grant on both the current bug
+# and the prospective destination. Bugzilla applies destination groups.
+#allow_moves = false
+
 # ---------------------------------------------------------------------------
 # 0. New bug reports: accepted into the desktop products, and only there.
 #
@@ -402,7 +406,7 @@ younger_than_days = 5
 ## allow/deny rules. Full vocabulary, for reference:
 ##   read summary comments history attachments   (read capabilities)
 ##   comment status fields assign cc deps        (write capabilities)
-##   create attach                               (write: file new bugs, upload attachments)
+##   create attach move                          (write: file bugs, upload attachments, move bugs)
 #capabilities = ["summary", "comment"]
 #[rule.match]
 #products = ["Security*"]
@@ -416,8 +420,12 @@ younger_than_days = 5
 # matching capability lets one write rewrite the very field the rule
 # matches on — nothing is cached, so the next call reclassifies the bug
 # past this rule to a later rule or default_action, opening everything the
-# rule withheld. Matching on product/component/groups/created_by_me/age is
-# safe: no capability this server grants can write those. (Deny rules are
+# rule withheld. With `allow_moves` enabled, a `move` grant can also
+# change product, component and group membership. The destination must
+# grant `move` too, but may grant other capabilities the source withheld.
+# Do not grant `move` in a restrict rule matching those fields if the
+# restriction must follow the bug. No grant changes the bug's creator or
+# creation time. (Deny rules are
 # not affected — a denied bug cannot be written at all. The flip side is
 # permanent: a write CAN add e.g. an embargo keyword and push a bug INTO a
 # deny rule, after which no client of this server — the writer included —
