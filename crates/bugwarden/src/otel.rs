@@ -1807,6 +1807,7 @@ mod tests {
                 suppressed_ids: vec![7],
                 redacted_fields: Vec::new(),
                 scan: None,
+                bug_move: None,
             }),
             upstream: None,
             outcome: OutcomeInfo {

@@ -124,7 +124,8 @@ async fn serve_guarded(mock: &MockServer, env: &HttpEnv, insecure: bool) -> Sock
         "http",
     ]);
     let guard = Arc::new(Guard {
-        policy: Policy::default(),
+        policy: Policy::from_toml_str("[global]\nallow_moves = true\n")
+            .expect("test policy must parse"),
     });
     let bz =
         Arc::new(BugzillaClient::new(&mock.uri(), false, USER_AGENT).expect("client must build"));
@@ -808,8 +809,13 @@ async fn the_shipped_binary_wires_the_read_token_to_the_read_surface() {
     // one call leaves them all green while every deployed read token gets
     // the write surface. This drives the REAL executable end to end.
     let mock = MockServer::start().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&policy, "[global]\nallow_moves = true\n").expect("test policy is writable");
     let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_bugwarden"));
     cmd.args(["--bugzilla-server", &mock.uri()])
+        .arg("--policy")
+        .arg(&policy)
         .args(["--host", "127.0.0.1", "--port", "0"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

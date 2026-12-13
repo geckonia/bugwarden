@@ -843,6 +843,7 @@ fn direct_tool_call() -> bugwarden::audit::AuditEventKind {
             suppressed_ids: vec![7],
             redacted_fields: Vec::new(),
             scan: None,
+            bug_move: None,
         }),
         upstream: None,
         outcome: bugwarden::audit::OutcomeInfo {

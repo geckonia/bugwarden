@@ -943,6 +943,23 @@ pub struct GuardInfo {
     /// `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scan: Option<ScanInfo>,
+    /// Assessed source and verified destination of an attempted update.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bug_move: Option<BugMove>,
+}
+
+/// Product and component names of an attempted Bugzilla move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BugMove {
+    /// Product found during the source assessment.
+    pub source_product: String,
+    /// Component found during the source assessment.
+    pub source_component: String,
+    /// Verified destination product.
+    pub target_product: String,
+    /// Verified destination component.
+    pub target_component: String,
 }
 
 /// What the search-window scan behind one call examined and withheld
@@ -1840,6 +1857,7 @@ struct CellState {
     redacted_fields: std::collections::BTreeSet<String>,
     /// Search-window scan accounting ([`AuditCell::note_scan`]).
     scan: Option<ScanInfo>,
+    bug_move: Option<BugMove>,
     upstream: Option<UpstreamInfo>,
     bugzilla_code: Option<i64>,
 }
@@ -1989,6 +2007,11 @@ impl AuditCell {
         self.lock().redacted_fields.insert(field.to_owned());
     }
 
+    /// Record the classifications before sending a move to Bugzilla.
+    pub fn note_bug_move(&self, bug_move: BugMove) {
+        self.lock().bug_move = Some(bug_move);
+    }
+
     /// Note the Bugzilla side of the call. Called once per tool call by
     /// the `call_tool` wrapper, from the accounting the core client
     /// collected over the dispatch — never by a tool.
@@ -2045,6 +2068,7 @@ impl AuditCell {
             redacted_fields: state.redacted_fields.into_iter().collect(),
             // Counts, not ids: the suppressed_ids switch never touches it.
             scan: state.scan,
+            bug_move: state.bug_move,
         })
     }
 }
@@ -2108,6 +2132,7 @@ mod tests {
                 suppressed_other_count: 3,
                 suppressed_ids: vec![1290040, 1290041],
                 redacted_fields: vec!["cc".into(), "flags".into()],
+                bug_move: None,
                 scan: Some(ScanInfo {
                     scanned: 200,
                     dropped: 2,

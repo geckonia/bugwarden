@@ -820,6 +820,7 @@ A complete, commented example ships in
 | `identity_source` | `"whoami"` \| `"declared"` | `"whoami"` | How `created_by_me` resolves the caller's login. `whoami` calls Bugzilla's `GET /rest/whoami` — a fork/BMO extension absent from stock Bugzilla Core v1. `declared` names an operator-configured login instead (see `identity_login`), verified once at startup against the *stock* `GET /rest/valid_login` endpoint and never looked up again per call — the portable path when the deployment has no identity endpoint at all. See the `created_by_me` row below and "Identity resolution" in `docs/DESIGN.md` |
 | `identity_login` | string | none | Required (and must be non-blank) exactly when `identity_source = "declared"`; a hard startup error if set under `identity_source = "whoami"` (it would otherwise be silently ignored). Names the account that owns *this server's* API key, so it is only meaningful under a server-held key (stdio, or http server-held mode) — a startup error under http per-request key custody, where there is no server-held key for it to describe. Bugzilla compares logins case-sensitively (Perl `eq`); declare it exactly as Bugzilla stores it |
 | `allow_discovery` | boolean | `false` | Exposes `bugzilla_products` and `bug_fields`, two read-only tools that return this Bugzilla instance's product and bug-field metadata **exactly as Bugzilla returns it to this server's key, never filtered by this guard policy** — filtering the catalog would itself be a way to probe the policy's rules. Leave this off (the default) if product or field names are themselves confidential; `disabled_tools` still works independently once discovery is on. Independently of this switch, the server looks up, by name (`GET /rest/field/bug?names=…`), the types of the custom fields it meets in a bug's history — cache-first, once per field per process while the lookups succeed; a failing lookup is retried on every such call — and on every `update_bug_fields` or `create_bug` call carrying a non-empty `custom_fields` (afresh, one lookup per call), for its own guard, and never serves what it learns — though a write's refusal, issued after the bug's own check, lets a caller holding `fields` on that bug learn per name that a custom field is link-typed or does not exist, which stock Bugzilla's `Bug.fields` tells any account anyway. Older bugwarden versions reject a policy using this key at startup (strict parsing fails closed) |
+| `allow_moves` | boolean | `false` | Enables `move_bug`; policy must grant `move` on both ends. Bugzilla applies destination group controls and notifications. |
 
 ### `[[rule]]`
 
@@ -922,19 +923,20 @@ metacharacters. Examples: `embargo*`, `*security*`, `SUSE *`.
 
 #### Capabilities
 
-Thirteen capabilities exist. `read` implies `summary`; nothing else is
+Fourteen capabilities exist. `read` implies `summary`; nothing else is
 implied.
 
 > **Upgrading from a version without `create`/`attach`:** the capability set
-> grew from eleven to thirteen, and `allow` (rules and
+> grew from eleven to fourteen, and `allow` (rules and
 > `default_action = "allow"` alike) always grants the **full** set. A policy
 > written before these capabilities existed therefore starts permitting bug
 > filing and attachment upload the moment the server is upgraded, with no
 > change to the policy file. To keep the old behaviour, either add
 > `disabled_tools = ["create_bug", "add_attachment"]` under `[global]`, or
 > replace `allow` grants with `restrict` rules listing exactly the
-> capabilities you mean. Read-only deployments are unaffected (both new
-> capabilities are writes).
+> capabilities you mean. `allow` also grants `move`, but `move_bug` stays
+> disabled unless you set `allow_moves = true` under `[global]`. Read-only
+> deployments are unaffected: all three capabilities are writes.
 
 | Capability | Kind | Grants |
 |------------|------|--------|
@@ -951,8 +953,9 @@ implied.
 | `deps` | write | changing blocks/depends_on |
 | `create` | write | filing a new bug, including `cf_*` custom fields — judged against the bug *as it will be filed*: every field a rule can read is first rewritten the way Bugzilla rewrites it (product, component, severity, priority and keyword names trimmed; in the summary each run of ASCII control characters becomes one space, and the result is trimmed), the rules judge that rewrite, and that rewrite is what is sent — so a rule that hides a product by name also refuses filing into it, and padding the name does not get past it. Which object Bugzilla then finds for a name is up to the *database*: its collation can treat characters as equivalent or ignore them, so a spelling no glob matched — an accented letter, or even a leading invisible format character before an ASCII name — can still resolve to the hidden product, and component, keyword, severity and priority names are looked up the same way. That limit is open and deferred (issue #330): a name-matching deny rule alone is not a boundary against it, so grant `create` through an allowlist placed ahead of a rule that refuses every other create request, and a spelling the allowlist does not match is refused. Separately, with Bugzilla's `letsubmitterchoosepriority` off the bug is filed with the default priority, whatever priority the rules judged. The request's `groups` claim is never trusted (Bugzilla adds mandatory groups server-side), so **a rule consulting `groups` or `group_restricted` refuses every create request that reaches it** — to accept new bugs under such a policy, grant `create` in a rule scoped with `operations = ["create"]` placed before the group-consulting rules; being create-scoped, the grant leaves reads of existing bugs untouched, and without such a grant the policy refuses all bug filing |
 | `attach` | write | uploading an attachment to a bug |
+| `move` | write | moving a bug, with this grant required on both the source and prospective destination |
 
-When the server is read-only (policy or CLI), the eight write capabilities
+When the server is read-only (policy or CLI), the nine write capabilities
 are stripped from every grant, including from `allow` rules and the default
 action.
 
@@ -1316,6 +1319,7 @@ none of the three needs an API key. Every other tool does, including
 | `mark_as_duplicate` | Mark a bug as DUPLICATE of another, with an auto-generated comment when none is given; Bugzilla applies its configured duplicate status | `status` on the bug **and** at least `summary` on the duplicate target |
 | `create_bug` | File a new bug, including `cf_*` custom fields; the request is policy-checked *as it will be filed* before anything is created — the product, component, severity, priority and keyword names the policy reads are trimmed, each run of ASCII control characters in the summary becomes one space and the summary is trimmed, and that rewritten request is both what the policy judged and what is sent upstream (limits: the `create` capability above). A policy refusal, a Bug ID custom field naming a bug the policy hides, and a Bugzilla-side failure return the same refusal text at the same cost, so a failed create never says which of them refused, or why | `create` on the bug as it will be filed, **and** at least `summary` on every bug a Bug ID custom field names |
 | `add_attachment` | Upload a base64-encoded attachment to a bug, optionally private or flagged as a patch, capped by `max_attachment_bytes` (decoded size) | `attach` on the target bug |
+| `move_bug` | Move a bug to a named product, component and version, optionally with a target milestone. Requires `global.allow_moves = true`. Destination group rules fail closed where the new membership cannot be determined | `move` on both the current bug and prospective destination |
 | `bug_url` | Compute `{server}/show_bug.cgi?id={id}` locally | none (contacts nothing) |
 | `bugzilla_server_info` | Bugzilla version, extensions, timezone, time, parameters | none |
 | `bugzilla_products` | *(needs `global.allow_discovery = true`)* Lists enterable product names, or fetches components/versions/milestones for up to 5 named products — as Bugzilla reports it to this server's key, never filtered by this policy | none |

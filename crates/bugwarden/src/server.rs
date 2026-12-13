@@ -164,6 +164,7 @@ pub const WRITE_TOOLS: &[&str] = &[
     "add_cc_to_bug",
     "mark_as_duplicate",
     "create_bug",
+    "move_bug",
     "add_attachment",
 ];
 
@@ -286,6 +287,7 @@ fn audit_refusal_text(tool: &str) -> Option<String> {
         "add_attachment" => "Failed to add attachment".to_string(),
         "mark_as_duplicate" => "Failed to mark as duplicate".to_string(),
         "create_bug" => Guard::create_denial(),
+        "move_bug" => "Failed to move bug".to_string(),
         _ => return None,
     };
     Some(text)
@@ -478,19 +480,21 @@ const CREATE_HINTS: &[(&[i64], &str)] = &[
 /// already listed; never for a request with custom fields, which can make
 /// Bugzilla consult other bugs.
 fn create_hint(policy: &Policy, has_custom_fields: bool, code: i64) -> Option<&'static str> {
-    let disabled = |tool: &str| policy.global.disabled_tools.iter().any(|t| t == tool);
-    if !policy.rules.is_empty()
-        || !policy.global.allow_discovery
-        || has_custom_fields
-        || DISCOVERY_TOOLS.iter().any(|tool| disabled(tool))
-        || disabled("mcp_server_info")
-    {
+    if has_custom_fields || !catalog_hints_visible(policy) {
         return None;
     }
     CREATE_HINTS
         .iter()
         .find(|(codes, _)| codes.contains(&code))
         .map(|(_, text)| *text)
+}
+
+fn catalog_hints_visible(policy: &Policy) -> bool {
+    let disabled = |tool: &str| policy.global.disabled_tools.iter().any(|t| t == tool);
+    policy.rules.is_empty()
+        && policy.global.allow_discovery
+        && !DISCOVERY_TOOLS.iter().any(|tool| disabled(tool))
+        && !disabled("mcp_server_info")
 }
 
 /// The hint `tool`'s failure may carry for Bugzilla's `code` at `reach`.
@@ -2966,6 +2970,52 @@ pub struct CreateBugParams {
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MoveBugParams {
+    /// Bug to move.
+    pub bug_id: u64,
+    /// Exact destination product name.
+    pub product: String,
+    /// Exact component name in the destination product.
+    pub component: String,
+    /// Version in the destination product.
+    pub version: String,
+    /// Milestone in the destination product, when required by Bugzilla.
+    pub target_milestone: Option<String>,
+}
+
+impl MoveBugParams {
+    fn has_valid_names(&self) -> bool {
+        [&self.product, &self.component, &self.version]
+            .into_iter()
+            .chain(self.target_milestone.as_ref())
+            .all(|name| {
+                !matches!(name.as_str(), "" | "0")
+                    && name.trim_matches(|c: char| c.is_whitespace() || c == '\u{180e}') == name
+            })
+    }
+
+    fn catalog_confirms_destination(&self, envelope: &Value) -> bool {
+        let Some([product]) = envelope
+            .get("products")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        else {
+            return false;
+        };
+        product.get("name").and_then(Value::as_str) == Some(&self.product)
+            && product
+                .get("components")
+                .and_then(Value::as_array)
+                .is_some_and(|components| {
+                    components.iter().any(|component| {
+                        component.get("name").and_then(Value::as_str) == Some(&self.component)
+                    })
+                })
+    }
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct AddAttachmentParams {
     /// Bug id to attach to.
     pub bug_id: u64,
@@ -3442,6 +3492,9 @@ impl BugWarden {
                 tracing::info!(tool = name, "discovery disabled: removing tool");
                 tool_router.remove_route(name);
             }
+        }
+        if !guard.policy.global.allow_moves {
+            tool_router.remove_route("move_bug");
         }
         Ok(Self {
             cfg,
@@ -4304,6 +4357,110 @@ impl BugWarden {
                 {
                     text.push('\n');
                     text.push_str(hint);
+                }
+                Ok(err_text(text))
+            }
+        }
+    }
+
+    #[tool(
+        description = "Move one bug to a product, component and version. Supply the target milestone if required. Both the source and destination must permit moves. Bugzilla applies its destination groups and notifications.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn move_bug(
+        &self,
+        Parameters(p): Parameters<MoveBugParams>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        if p.bug_id == 0 || !p.has_valid_names() {
+            note_refused(&ctx);
+            return Ok(audit_refusal("move_bug"));
+        }
+        let key = self.api_key(&ctx)?;
+        let scope = CallScope::new(self, &key, &ctx);
+        let target_verified = match self
+            .bz
+            .products(&key, &[], &[&p.product], Some(&["name", "components.name"]))
+            .await
+        {
+            Ok(catalog) => p.catalog_confirms_destination(&catalog),
+            Err(error) => {
+                note_code(scope.audit(), &error);
+                tracing::warn!(error = ?QuotedError(&error), "move_bug: catalog lookup failed");
+                false
+            }
+        };
+        let assessed = self.assess(&scope, &[p.bug_id]).await;
+        let caller = scope.caller().await;
+        let authorized_source = assessed.get(&p.bug_id).and_then(|(access, source)| {
+            let product = source.get("product")?.as_str()?;
+            let component = source.get("component")?.as_str()?;
+            (target_verified
+                && access.allows(Capability::Move)
+                && self
+                    .guard
+                    .classify_move_destination(source, caller, &p.product, &p.component)
+                    .allows(Capability::Move))
+            .then_some((product, component))
+        });
+        let Some((source_product, source_component)) = authorized_source else {
+            let _ = self.assess_pad(&scope).await;
+            if let Some(cell) = scope.audit() {
+                cell.note_verdict(Verdict::Denied);
+            }
+            return Ok(audit_refusal("move_bug"));
+        };
+        if let Some(cell) = scope.audit() {
+            cell.note_verdict(Verdict::Served);
+            cell.note_bug_move(audit::BugMove {
+                source_product: capped(source_product),
+                source_component: capped(source_component),
+                target_product: capped(&p.product),
+                target_component: capped(&p.component),
+            });
+        }
+        let mut payload = json!({
+            "product": p.product,
+            "component": p.component,
+            "version": p.version,
+        });
+        if let Some(milestone) = p.target_milestone {
+            payload["target_milestone"] = json!(milestone);
+        }
+        match self.bz.update_bug(&key, p.bug_id, payload).await {
+            Ok(reply) => {
+                if reply
+                    .get("bugs")
+                    .and_then(Value::as_array)
+                    .is_some_and(|bugs| {
+                        bugs.iter()
+                            .any(|bug| bug.get("id").and_then(Value::as_u64) == Some(p.bug_id))
+                    })
+                {
+                    Ok(serve_unvetted_text_documented(
+                        "move_bug: fixed acknowledgement, no bug data",
+                        "Bug moved".to_owned(),
+                    ))
+                } else {
+                    Ok(audit_refusal("move_bug"))
+                }
+            }
+            Err(error) => {
+                note_code(scope.audit(), &error);
+                tracing::warn!(error = ?QuotedError(&error), "move_bug: upstream refused");
+                let mut text = refusal_line("move_bug");
+                let code = error
+                    .downcast_ref::<bugwarden_core::client::BugzillaError>()
+                    .and_then(|bz| bz.code());
+                if matches!(code, Some(51 | 104 | 105 | 106))
+                    && catalog_hints_visible(&self.guard.policy)
+                {
+                    text.push_str("\nCheck the destination product, component, version and milestone against bugzilla_products and bug_fields.");
                 }
                 Ok(err_text(text))
             }
@@ -5376,6 +5533,7 @@ impl ServerHandler for BugWarden {
                     redacted_fields: Vec::new(),
                     // The guard never ran, so no window scan did either.
                     scan: None,
+                    bug_move: None,
                 }),
                 upstream: None,
                 outcome: audit::OutcomeInfo {
@@ -6946,6 +7104,23 @@ mod tests {
     }
 
     #[test]
+    fn move_bug_route_requires_opt_in_and_respects_write_pruning() {
+        for (settings, routed) in [
+            ("", false),
+            ("allow_moves = true\n", true),
+            ("allow_moves = true\nread_only = true\n", false),
+            (
+                "allow_moves = true\ndisabled_tools = [\"move_bug\"]\n",
+                false,
+            ),
+        ] {
+            let (cfg, guard, bz) = parts(&format!("[global]\n{settings}"));
+            let server = BugWarden::new(cfg, guard, bz).expect("server builds");
+            assert_eq!(server.tool_router.has_route("move_bug"), routed);
+        }
+    }
+
+    #[test]
     fn write_tools_agrees_with_every_tool_read_only_hint() {
         // Two descriptions of the same fact live in this file: `WRITE_TOOLS`,
         // which read-only mode removes from the router (I13) and which the
@@ -6955,7 +7130,7 @@ mod tests {
         // in the other would be advertised read-only while the read scope
         // still refuses it — or, worse, hidden from the annotation and served
         // to a read token.
-        let (cfg, guard, bz) = parts("[global]\nallow_discovery = true\n");
+        let (cfg, guard, bz) = parts("[global]\nallow_discovery = true\nallow_moves = true\n");
         let server = BugWarden::new(cfg, guard, bz).expect("server builds");
         for tool in server.tool_router.list_all() {
             let hinted_read_only = tool
@@ -7213,7 +7388,7 @@ mod tests {
             unpruned.push(tool.name.to_string());
         }
 
-        let (cfg, guard, bz) = parts("[global]\nallow_discovery = true\n");
+        let (cfg, guard, bz) = parts("[global]\nallow_discovery = true\nallow_moves = true\n");
         let server = BugWarden::new(cfg, guard, bz).expect("server builds");
         let mut served = Vec::new();
         for tool in server.tool_router.list_all() {
@@ -8830,6 +9005,46 @@ mod tests {
         // On disk: only the healthy-phase records made it.
         let events = read_audit_events(&audit_path);
         assert_eq!(events.len(), 2, "initialize + the served call");
+    }
+
+    #[tokio::test]
+    async fn move_bug_audits_verified_classifications() {
+        let mock = MockServer::start().await;
+        mount_bug7(&mock).await;
+        Mock::given(method("GET"))
+            .and(path("/rest/product"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "products": [{"name": "SUSE Linux", "components": [{"name": "Basesystem"}]}]
+            })))
+            .mount(&mock)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/7"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs": [{"id": 7}]})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (audit, path) = audit_state(tmp.path(), FailMode::Open);
+        let client = mcp_client("[global]\nallow_moves = true\n", &mock.uri(), Some(audit)).await;
+        let result = call(
+            &client,
+            "move_bug",
+            json!({"bug_id": 7, "product": "SUSE Linux", "component": "Basesystem", "version": "16.1"}),
+        )
+        .await;
+        assert_eq!(text_of(&result), "Bug moved");
+        let events = read_audit_events(&path);
+        let calls = tool_calls(&events);
+        assert_eq!(
+            calls[0].guard.as_ref().unwrap().bug_move,
+            Some(audit::BugMove {
+                source_product: "openSUSE".into(),
+                source_component: "Kernel".into(),
+                target_product: "SUSE Linux".into(),
+                target_component: "Basesystem".into(),
+            })
+        );
     }
 
     #[tokio::test]
