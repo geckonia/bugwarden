@@ -1425,6 +1425,14 @@ no caller and never touches the cell.
   upstream) and issues no upstream request; it is distinguishable from a
   padded refusal on purpose (I7).
 
+The multi-ID `bug_info` body fetch uses Bugzilla's `permissive=1`.
+Even after classification granted access, an ID may become unavailable
+before the body fetch. Bugzilla then returns the remaining bodies and
+per-ID faults instead of rejecting the whole fetch. The guard ignores
+the upstream faults and still reclassifies each returned body. Absent
+bodies keep the uniform denial; request-wide failures still fail closed
+(I2, I4). Request counts are unchanged.
+
 | tool | guard steps, in order | upstream request count |
 |---|---|---|
 | bug_info | key → zero-request refusals (empty ids; >25 distinct ids; include_fields + detail) → scope → assess(ids) → fetch bodies for Read-granted ids → assemble re-check (local) → project / strip detail → disclosable(linked ids) → scrub links → serve(Vetted) via serve_bugs | `N = W + D + [1, when ≥1 id is Read-granted: the body fetch] + 1 (disclosable; always, id-0 pad when no links)`. Refusals: `N = 0`. |

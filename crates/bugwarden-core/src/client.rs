@@ -333,6 +333,23 @@ impl BugzillaClient {
         ids: &[u64],
         include_fields: Option<&str>,
     ) -> Result<Value> {
+        self.get_bugs_impl(key, ids, include_fields, false).await
+    }
+
+    /// Fetch full bug bodies, allowing per-ID faults in a multi-ID response.
+    /// A request-wide failure still returns an error. The caller must handle
+    /// absent bodies and must not expose the upstream fault descriptions.
+    pub async fn get_bug_bodies(&self, key: &str, ids: &[u64]) -> Result<Value> {
+        self.get_bugs_impl(key, ids, None, ids.len() > 1).await
+    }
+
+    async fn get_bugs_impl(
+        &self,
+        key: &str,
+        ids: &[u64],
+        include_fields: Option<&str>,
+        permissive: bool,
+    ) -> Result<Value> {
         let id_list = ids
             .iter()
             .map(|i| i.to_string())
@@ -341,6 +358,9 @@ impl BugzillaClient {
         let mut query = vec![("id", id_list)];
         if let Some(fields) = include_fields {
             query.push(("include_fields", fields.to_string()));
+        }
+        if permissive {
+            query.push(("permissive", "1".to_string()));
         }
         self.get_json(key, "/bug", &query).await
     }
