@@ -171,7 +171,7 @@ jobs:
       # together.
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.100.1"
       - name: Refresh Cargo.lock and open PR if changed
         env:
           # gh authenticates with the PAT in this step, so the PR it
