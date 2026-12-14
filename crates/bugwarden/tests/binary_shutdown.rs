@@ -89,6 +89,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::ServiceExt as _;
 use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
 use tokio::process::Child;
@@ -948,6 +949,49 @@ async fn http_sigterm_ends_a_half_sent_request_and_still_flushes_otlp() {
         .write_all(b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 10\r\n")
         .await
         .expect("the half-sent head must write");
+    // The half-sent connection must be in flight before the signal:
+    // axum's graceful shutdown only waits for connections it has
+    // accepted, and a signal that lands before the accept completes
+    // exits at once — the deadline never fires, the warn is never
+    // logged, and the collector never sees it. The listen backlog is
+    // FIFO, so a complete round-trip on a second connection proves
+    // the half-sent one, connected first, was already accepted and
+    // is being served. The probe is closed again before the signal,
+    // so only the half-sent request holds the shutdown.
+    let mut probe = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("the probe connection must connect");
+    probe
+        .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("the probe request must write");
+    let mut response = Vec::new();
+    let answered = tokio::time::timeout(EXIT_TIMEOUT, async {
+        loop {
+            let mut chunk = [0u8; 1024];
+            let n = probe
+                .read(&mut chunk)
+                .await
+                .expect("the probe response must read");
+            if n == 0 {
+                break;
+            }
+            response.extend_from_slice(&chunk[..n]);
+            if response.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(
+        answered.is_ok(),
+        "the probe must answer within {EXIT_TIMEOUT:?}"
+    );
+    assert!(
+        response.starts_with(b"HTTP/1.1"),
+        "the probe must get an HTTP response, proving the half-sent connection was accepted first"
+    );
+    drop(probe);
     server.signal("TERM");
     server
         .assert_graceful_exit("http half-sent-request SIGTERM")
