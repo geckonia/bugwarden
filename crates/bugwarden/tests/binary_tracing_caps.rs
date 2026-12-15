@@ -938,18 +938,8 @@ async fn every_tracing_field_that_formats_a_client_string_is_cut_to_the_cap() {
     }
 }
 
-/// rmcp's own lines print the client's handshake and its notifications
-/// whole (#260). Measured there and again on this branch's parent, with
-/// an ASCII probe: a 50 000-character `clientInfo.name` made
-/// `Service initialized as server` 50 438 characters, and a
-/// 100 000-character `notifications/progress` message made
-/// `received notification` 100 335. Neither is a field this workspace
-/// spells, so no call-site cap can reach either.
-///
-/// Both are `info!`, so the DEFAULT filter is what this row runs at:
-/// dropping to `warn` would have hidden these two and left the two
-/// `warn!` lines of the same table untouched, which is the argument the
-/// sink won. The lines a raised filter adds are the next row's.
+/// Only the sink can cap rmcp's handshake at info and notification
+/// payload at trace. The debug summary carries only the method.
 #[tokio::test]
 async fn rmcps_handshake_and_notification_lines_are_cut_at_the_sink() {
     let name = PROBE.to_string().repeat(50_000);
@@ -964,7 +954,7 @@ async fn rmcps_handshake_and_notification_lines_are_cut_at_the_sink() {
             })
             .to_string(),
         ],
-        None,
+        Some("info,rmcp::service=trace"),
         "notification=ProgressNotification",
     )
     .await;
@@ -980,7 +970,7 @@ async fn rmcps_handshake_and_notification_lines_are_cut_at_the_sink() {
         ),
         (
             "notification=ProgressNotification",
-            "received notification",
+            "received notification payload",
             " notification=",
         ),
     ] {
@@ -1047,13 +1037,8 @@ async fn an_over_long_request_id_is_cut_at_the_sink() {
 /// bytes this workspace never formats — which is where a level filter
 /// would have been the wrong fix and the sink is the right one.
 ///
-/// `service.rs:1588` logs the whole request at debug, `params` and every
-/// argument included. `transport/async_rw.rs:478` logs the whole
-/// UNPARSABLE line at debug, once per malformed line — and it is the
-/// `message` field, so only a sink that budgets `message` bounds it.
-/// Measured on this branch's parent at `RUST_LOG=debug`: 100 330
-/// characters for a 100 000-character argument and 100 150 for a
-/// 100 000-character garbage line.
+/// rmcp logs the whole request at trace and the unparsable line at
+/// debug. The latter is the `message` field itself.
 ///
 /// A malformed line does not end the session — rmcp skips it and serves
 /// the next message — so one child produces both.
@@ -1068,7 +1053,7 @@ async fn a_raised_filter_opens_no_line_the_sink_does_not_cut() {
             probe.clone(),
             tools_call(json!(2), "bugs_quicksearch", json!({ "query": probe })),
         ],
-        Some("debug"),
+        Some("debug,rmcp::service=trace"),
         "tool: bugs_quicksearch",
     )
     .await;
@@ -1087,12 +1072,12 @@ async fn a_raised_filter_opens_no_line_the_sink_does_not_cut() {
 
     // The request line is a message plus two fields; the overhead is its
     // own static text, and the id is the `2` this row sent.
-    const REQUEST: &str = "received request";
+    const REQUEST: &str = "received request payload";
     let request = find_line(&log, REQUEST);
     let body = after_target(request, "rmcp::service").chars().count();
     assert!(
         body <= REQUEST.chars().count() + " id=2".len() + " request=".len() + CAP,
-        "a whole request at debug must fit its two field names and one \
+        "a whole request at trace must fit its two field names and one \
          capped value: {body} chars in {}",
         excerpt(request)
     );
