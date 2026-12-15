@@ -125,7 +125,7 @@ Where to go from here:
 - **Guard policy engine**: per-bug `allow` / `deny` / `restrict` decisions
   matched on product, component, group, keyword, status, severity, priority,
   whiteboard, summary, group-restrictedness, bug age, and authorship (whether
-  the requesting account filed the bug) — with a fine-grained 13-capability
+  the requesting account filed the bug) — with a fine-grained 14-capability
   vocabulary for `restrict`.
 - **No existence oracle**: a policy-denied bug is indistinguishable from a
   nonexistent one.
