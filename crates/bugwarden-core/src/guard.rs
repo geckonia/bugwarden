@@ -562,25 +562,25 @@ impl Guard {
         // see_also with the host as the user typed it, so scheme and case
         // vary freely for the same instance. An instance reachable under a
         // second hostname is still missed — recorded in I14, not fixed here.
-        // Lowercase FIRST: the scheme strip is case-sensitive, so an
-        // uppercase scheme ("HTTP://...") would survive it and the host
-        // prefix would never match, leaving a link to a hidden bug
-        // unscrubbed (I14).
-        let strip_scheme = |u: &str| {
-            let lower = u.trim().to_ascii_lowercase();
-            lower
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .to_string()
-        };
-        let base = strip_scheme(base_url);
-        let base = base.trim_end_matches('/');
-        let entry_l = strip_scheme(entry);
-        let rest = entry_l.strip_prefix(base)?.to_string();
-        let rest = rest.as_str();
-        let digits = rest
-            .strip_prefix("/show_bug.cgi?id=")
-            .or_else(|| rest.strip_prefix("/rest/bug/"))?;
+        fn strip_ascii_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+            let (start, rest) = s.split_at_checked(prefix.len())?;
+            start.eq_ignore_ascii_case(prefix).then_some(rest)
+        }
+
+        fn strip_scheme(url: &str) -> &str {
+            let mut rest = url.trim();
+            for scheme in ["https://", "http://"] {
+                while let Some(tail) = strip_ascii_prefix(rest, scheme) {
+                    rest = tail;
+                }
+            }
+            rest
+        }
+
+        let base = strip_scheme(base_url).trim_end_matches('/');
+        let rest = strip_ascii_prefix(strip_scheme(entry), base)?;
+        let digits = strip_ascii_prefix(rest, "/show_bug.cgi?id=")
+            .or_else(|| strip_ascii_prefix(rest, "/rest/bug/"))?;
         digits
             .split(|c: char| !c.is_ascii_digit())
             .next()
@@ -2555,11 +2555,10 @@ mod tests {
             "http://bugzilla.example.com/show_bug.cgi?id=7",
             "https://BUGZILLA.EXAMPLE.COM/show_bug.cgi?id=7",
             "https://bugzilla.example.com/show_bug.cgi?id=7",
-            // An uppercase SCHEME must match too: the scheme strip is
-            // case-sensitive, so without lowercasing first it survives and
-            // the host prefix never matches (I14 bypass).
             "HTTP://bugzilla.example.com/show_bug.cgi?id=7",
             "HTTPS://BUGZILLA.EXAMPLE.COM/show_bug.cgi?id=7",
+            " https://bugzilla.example.com/SHOW_BUG.CGI?ID=7#comment ",
+            "http://bugzilla.example.com/Rest/Bug/7",
         ] {
             assert_eq!(
                 Guard::see_also_local_id(entry, BASE),
@@ -2658,6 +2657,8 @@ mod tests {
 
     #[test]
     fn see_also_matching_is_anchored_to_this_instance() {
+        // A byte-length prefix can end inside a UTF-8 character.
+        assert_eq!(Guard::see_also_local_id("exampleé/rest/bug/5", BASE), None);
         // A host that merely starts with ours, or a path that merely contains
         // an id, must not be mistaken for a local bug link.
         assert_eq!(
