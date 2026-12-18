@@ -3352,8 +3352,9 @@ pub struct BugWarden {
 /// a [`tokio::sync::OnceCell`] filled by [`Guard::resolve_caller`] on the
 /// call's first classification and never here, so a tool that classifies
 /// nothing makes no `whoami` lookup, and a tool that classifies many times
-/// still makes exactly one (I2: the count is a function of the policy
-/// alone, never of verdicts). The audit cell is the one the audit wrapper
+/// still makes exactly one lookup (I2: the count is a function of the
+/// policy and content-independent transient failure classes alone, never
+/// of verdicts). The audit cell is the one the audit wrapper
 /// inserted into the request extensions, so the guard notes and the audit
 /// record name the same call without re-reading the context at every site.
 pub(crate) struct CallScope<'a> {
@@ -3997,12 +3998,19 @@ impl BugWarden {
         self.guard.assess(&self.bz, scope.key, ids, caller).await
     }
 
-    /// The create_bug refusal pad: an assessment against bug id 0 with no
-    /// caller. It must NOT touch the caller cell: a pad that resolved the
-    /// caller would make refused and accepted creates cost different
-    /// request counts, which is the oracle the pad exists to close.
+    /// The create_bug/move_bug refusal pad: an assessment against bug id
+    /// 0 with no caller. It must NOT touch the caller cell: a pad that
+    /// resolved the caller would make refused and accepted calls cost
+    /// different request counts, which is the oracle the pad exists to
+    /// close. It runs on a no-retry client for the same reason: the pad
+    /// stands in for the POST/PUT, which is never retried, so a pad that
+    /// retried a 429 or a connect failure would split the refusal by
+    /// latency under exactly the conditions the retry exists for, and
+    /// its result is discarded either way.
     async fn assess_pad(&self, scope: &CallScope<'_>) -> BTreeMap<u64, (Access, Value)> {
-        self.guard.assess(&self.bz, scope.key, &[0], None).await
+        self.guard
+            .assess(&self.bz.without_retry(), scope.key, &[0], None)
+            .await
     }
 
     /// Assess a single bug id and require `cap`. Returns `Some(denial)` when
@@ -5749,8 +5757,13 @@ impl ServerHandler for BugWarden {
                  policy: some bugs may be unavailable or redacted to a summary \
                  view (marked with '_redacted'), and some operations may be \
                  refused. A reply that a bug 'is not accessible through this \
-                 server' is final; it does not indicate whether the bug \
-                 exists, and retrying will not help. Every call completes in \
+                 server' does not indicate whether the bug exists or is \
+                 restricted: it can also reflect a transient upstream \
+                 failure, so one such reply does not prove the bug is \
+                 restricted or nonexistent. Do not retry it in a loop or \
+                 probe with repeated calls; a single later retry is \
+                 reasonable only with an independent reason to believe the \
+                 bug should be accessible. Every call completes in \
                  its one reply and there is nothing to poll: a failure reply \
                  gives no cause by design and the same call gets the same \
                  answer unless Bugzilla itself changed, so do not retry in a \
@@ -11489,11 +11502,21 @@ mod tests {
             .expect("the handshake carries instructions");
         assert!(
             instructions.contains(
-                "A reply that a bug 'is not accessible through this server' is \
-                 final; it does not indicate whether the bug exists, and \
-                 retrying will not help."
+                "A reply that a bug 'is not accessible through this server' \
+                 does not indicate whether the bug exists or is restricted: \
+                 it can also reflect a transient upstream failure, so one \
+                 such reply does not prove the bug is restricted or \
+                 nonexistent."
             ),
-            "the model must be told a denial is final: {instructions}"
+            "the model must be told a denial can be transient: {instructions}"
+        );
+        assert!(
+            instructions.contains(
+                "Do not retry it in a loop or probe with repeated calls; a \
+                 single later retry is reasonable only with an independent \
+                 reason to believe the bug should be accessible."
+            ),
+            "the model must be told how a denial may be retried: {instructions}"
         );
         assert!(
             instructions.contains(

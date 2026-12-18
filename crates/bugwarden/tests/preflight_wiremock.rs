@@ -304,7 +304,11 @@ async fn preflight_declared_login_true_transport_error_is_not_an_anonymous_landi
     let guard = Arc::new(Guard {
         policy: Policy::from_toml_str(DECLARED_IDENTITY_POLICY).expect("test policy must parse"),
     });
-    let bz = Arc::new(BugzillaClient::new(&base, false, USER_AGENT).expect("client must build"));
+    let bz = Arc::new(
+        BugzillaClient::new(&base, false, USER_AGENT)
+            .expect("client must build")
+            .with_retry_delays([std::time::Duration::ZERO; 2]),
+    );
     let server = BugWarden::new(cfg, guard, bz).expect("server must build");
 
     let err = tokio::time::timeout(common::REFUSED_CONNECT_BUDGET, server.preflight())
@@ -342,7 +346,11 @@ async fn preflight_transport_error_does_not_leak_the_api_key_i12() {
     let guard = Arc::new(Guard {
         policy: Policy::from_toml_str(IDENTITY_POLICY).expect("test policy must parse"),
     });
-    let bz = Arc::new(BugzillaClient::new(&base, false, USER_AGENT).expect("client must build"));
+    let bz = Arc::new(
+        BugzillaClient::new(&base, false, USER_AGENT)
+            .expect("client must build")
+            .with_retry_delays([std::time::Duration::ZERO; 2]),
+    );
     let server = BugWarden::new(cfg, guard, bz).expect("server must build");
 
     let err = tokio::time::timeout(common::REFUSED_CONNECT_BUDGET, server.preflight())

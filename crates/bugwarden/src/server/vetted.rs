@@ -45,6 +45,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bugwarden_core::client::failure_info;
 use bugwarden_core::custom_fields::CustomFieldKind;
 use bugwarden_core::guard::Guard;
 use bugwarden_core::policy::{Access, Capability};
@@ -379,7 +380,16 @@ impl BugWarden {
                     // absent from `full` and fall to the uniform denial
                     // below, which is also what a fetch failure should look
                     // like (I4). Only a request-wide failure reaches here.
-                    tracing::warn!(error = ?QuotedError(&e), "bug_info: body fetch failed");
+                    // The warn carries class, status and code only; the
+                    // text stays at debug, quoted (I12).
+                    let info = failure_info(&e);
+                    tracing::warn!(
+                        class = info.class.as_str(),
+                        http_status = info.http_status,
+                        bugzilla_code = info.bugzilla_code,
+                        "bug_info: body fetch failed"
+                    );
+                    tracing::debug!(error = ?QuotedError(&e), "bug_info: body fetch failure text");
                 }
             }
         }
