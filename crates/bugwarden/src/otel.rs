@@ -3292,9 +3292,10 @@ mod tests {
     async fn burst_coalesces_within_one_interval() {
         // Ten records spaced 50 ms apart must ride at most two batch
         // intervals, not one post each. The spacing is the point: a
-        // pre-queued burst is drained by one poll even with the deadline in
-        // the past, so only arrivals straddling polls tell a past deadline
-        // (every record flushed alone: ten posts) from a future one.
+        // pre-queued burst is drained by one poll even with an
+        // expired deadline, so only arrivals straddling polls tell
+        // an expired deadline (every record flushed alone: ten
+        // posts) from a future one.
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let collector = MockServer::start().await;

@@ -188,8 +188,9 @@ products = ["GNOME*", "KDE*"]
 #     a fork/BMO extension (see docs/DESIGN.md, "Identity resolution",
 #     Portability) — so on a stock instance every lookup fails, the
 #     caller's identity is always unknown, and — per the fail-closed
-#     behaviour below — this rule alone denies EVERY access classification
-#     it is consulted for the moment it is enabled. Confirm your deployment
+#     behaviour below — this rule alone denies EVERY access
+#     classification it is consulted for, from the moment it is
+#     enabled. Confirm your deployment
 #     answers `GET /rest/whoami` before choosing this source.
 #   * "declared" names an operator-configured login in `identity_login`
 #     instead, verified ONCE at startup against `GET /rest/valid_login` —

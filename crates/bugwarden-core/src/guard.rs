@@ -146,15 +146,16 @@ impl Guard {
     /// [`BugzillaClient::without_retry`] client makes exactly one
     /// attempt per id.
     ///
-    /// This is why the batch is gone. How a batch answers for an id it will
-    /// not serve is deployment-dependent: `/rest/bug?id=..` routes to
-    /// Bug.search on stock Bugzilla and simply omits it, while other versions
-    /// and proxies fail the whole request. The old code retried per id ONLY
-    /// on failure, so wherever a batch does fail, "no such bug" cost a retry
-    /// and "hidden bug" did not — a difference a clock can read. Fetching per
-    /// id always removes the dependency on which behaviour an instance has,
-    /// and removes batch poisoning outright: one bad id can no longer take
-    /// the others down with it, which is what the retry existed to repair.
+    /// No batch request: how a batch answers for an id it will not
+    /// serve is deployment-dependent: `/rest/bug?id=..` routes to
+    /// Bug.search on stock Bugzilla and simply omits it, while other
+    /// versions and proxies fail the whole request. A per-id retry
+    /// only on batch failure makes "no such bug" cost a retry and
+    /// "hidden bug" not, wherever a batch fails — a difference a
+    /// clock can read. Fetching per id always removes the
+    /// dependency on which behaviour an instance has, and removes
+    /// batch poisoning outright: one bad id cannot take the others
+    /// down with it.
     ///
     /// Any id that fails or is absent from its response maps to
     /// `(Access::Denied { rule: "unavailable" }, Value::Null)` — every

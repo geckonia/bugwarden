@@ -710,12 +710,13 @@ pub struct ClientInfo {
     /// statement about the build, since filling it is a value change and
     /// not a version change.
     ///
-    /// Optional even once verification exists — a fleet-level agent
-    /// belongs to no work item. So absence carries two readings across
-    /// the life of v2: "no verifier yet" while this remains reserved,
-    /// "this caller belongs to no work item" once one ships. Like #68's
-    /// correction inside v1, the boundary is the deployed BUILD and not
-    /// `v`, which tracks structure and not meaning.
+    /// Optional in a build with verification too — a fleet-level
+    /// agent belongs to no work item. So absence carries two
+    /// readings across the life of v2: "no verifier in this build"
+    /// while the field is reserved, and "this caller belongs to no
+    /// work item" in a build whose verifier fills it. The boundary
+    /// is the deployed BUILD and not `v`, which tracks structure
+    /// and not meaning.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_context: Option<String>,
 }

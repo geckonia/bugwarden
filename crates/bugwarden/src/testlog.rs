@@ -183,9 +183,10 @@ mod tests {
     #[test]
     fn a_subscriberless_thread_cannot_silence_a_later_capture() {
         // Registering the callsite from a subscriber-less thread *inside* the
-        // capture is the deterministic form of the race a parallel test run
-        // used to lose: with a scoped `with_default` the interest cached there
-        // was `never` and the emit below vanished (issue #92).
+        // capture is the deterministic form of a parallel-test
+        // race: with a scoped `with_default` the interest cached
+        // there is `never` and the emit below vanishes (issue
+        // #92).
         let (_, logs) = capture_logs(|| {
             std::thread::spawn(probe).join().expect("probe thread");
             probe();

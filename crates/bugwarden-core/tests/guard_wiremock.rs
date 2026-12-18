@@ -1020,10 +1020,10 @@ fn ids_of(bugs: &[serde_json::Value]) -> Vec<u64> {
 
 #[tokio::test]
 async fn quicksearch_window_pages_have_no_holes_when_bugs_are_hidden() {
-    // The oracle: hidden bugs used to be cut from an already-paginated page,
-    // so a page came back short while the next offset still had results — the
-    // gap marking exactly where a hidden bug sat. Every page must now be full
-    // whenever visible bugs remain.
+    // The oracle: cutting hidden bugs from an already-paginated
+    // page returns a short page while the next offset still has
+    // results — the gap marking exactly where a hidden bug sat.
+    // Every page is full whenever visible bugs remain.
     let server = MockServer::start().await;
     corpus(&server, 30, &[2, 3, 4, 11, 12, 20]).await; // 24 visible
     let g = guard(EMBARGO_POLICY);
@@ -1174,10 +1174,10 @@ async fn quicksearch_window_scan_is_bounded() {
 
 #[tokio::test]
 async fn quicksearch_window_survives_a_capped_page() {
-    // A server capping pages at 100 rows used to look identical to one
-    // running out of results after the first request: `returned < chunk`
-    // fired either way. A short page must not end the scan while the
-    // request/row bounds still have room.
+    // A server capping pages at 100 rows looks identical to one
+    // running out of results after the first request: `returned <
+    // chunk` fires either way. A short page does not end the scan
+    // while the request/row bounds still have room.
     let server = MockServer::start().await;
     corpus_capped(&server, 300, &[], 100).await;
     let g = guard(EMBARGO_POLICY);

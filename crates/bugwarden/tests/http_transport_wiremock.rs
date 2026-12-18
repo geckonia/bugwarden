@@ -821,8 +821,9 @@ async fn an_http_probe_never_commits_the_session_lifecycle() {
         .unwrap_or_else(|| serde_json::from_str(&body).unwrap_or_else(|e| panic!("{body}: {e}")));
     assert_eq!(payload["error"]["code"], json!(-32022), "{body}");
 
-    // The session the client opens afterwards must serve a `_meta`-free
-    // listing: over stdio this is exactly where the refusal used to appear.
+    // The session the client opens afterwards serves a
+    // `_meta`-free listing, with no refusal carried over from
+    // the probe.
     let session = raw_initialize(addr, "probing-client").await;
     let response = mcp_post(addr, Some(&session))
         .header("MCP-Protocol-Version", "2025-11-25")
