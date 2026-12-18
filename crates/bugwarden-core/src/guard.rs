@@ -562,30 +562,30 @@ impl Guard {
         // see_also with the host as the user typed it, so scheme and case
         // vary freely for the same instance. An instance reachable under a
         // second hostname is still missed — recorded in I14, not fixed here.
-        fn strip_ascii_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-            let (start, rest) = s.split_at_checked(prefix.len())?;
-            start.eq_ignore_ascii_case(prefix).then_some(rest)
-        }
-
-        fn strip_scheme(url: &str) -> &str {
-            let mut rest = url.trim();
-            for scheme in ["https://", "http://"] {
-                while let Some(tail) = strip_ascii_prefix(rest, scheme) {
-                    rest = tail;
-                }
-            }
-            rest
-        }
-
-        let base = strip_scheme(base_url).trim_end_matches('/');
-        let rest = strip_ascii_prefix(strip_scheme(entry), base)?;
-        let digits = strip_ascii_prefix(rest, "/show_bug.cgi?id=")
-            .or_else(|| strip_ascii_prefix(rest, "/rest/bug/"))?;
+        let base = Self::strip_scheme(base_url).trim_end_matches('/');
+        let rest = Self::strip_ascii_prefix(Self::strip_scheme(entry), base)?;
+        let digits = Self::strip_ascii_prefix(rest, "/show_bug.cgi?id=")
+            .or_else(|| Self::strip_ascii_prefix(rest, "/rest/bug/"))?;
         digits
             .split(|c: char| !c.is_ascii_digit())
             .next()
             .filter(|d| !d.is_empty())
             .and_then(|d| d.parse().ok())
+    }
+
+    fn strip_ascii_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+        let (start, rest) = s.split_at_checked(prefix.len())?;
+        start.eq_ignore_ascii_case(prefix).then_some(rest)
+    }
+
+    fn strip_scheme(url: &str) -> &str {
+        let mut rest = url.trim();
+        for scheme in ["https://", "http://"] {
+            while let Some(tail) = Self::strip_ascii_prefix(rest, scheme) {
+                rest = tail;
+            }
+        }
+        rest
     }
 
     /// Remove references to bugs outside `disclosable` from a bug object.
@@ -879,22 +879,14 @@ impl Guard {
     /// sits in the text. The whole-value match alone misses a
     /// second URL, so each local marker is scanned for.
     fn embedded_local_ids(value: &str, base_url: &str) -> BTreeSet<u64> {
-        // Lowercase first, as in `see_also_local_id`: the scheme strip is
-        // case-sensitive, so an uppercase scheme in the base URL would
-        // survive it and no embedded URL would ever match.
-        let strip = |u: &str| {
-            let lower = u.trim().to_ascii_lowercase();
-            lower
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .to_string()
-        };
-        let base = strip(base_url);
-        let base = base.trim_end_matches('/');
+        // Borrowed matching, as in `see_also_local_id`: scheme, host
+        // and path compare ASCII-case-insensitively in place, so an
+        // uppercase scheme or host still matches without copying the
+        // value.
+        let base = Self::strip_scheme(base_url).trim_end_matches('/');
         if base.is_empty() {
             return BTreeSet::new();
         }
-        let hay = value.to_ascii_lowercase();
         let mut out = BTreeSet::new();
         // Only an `id` query key names a bug; any other key
         // never does. Percent-encoded shapes stay out of scope:
@@ -906,14 +898,14 @@ impl Guard {
                 let Some((key, val)) = pair.split_once('=') else {
                     continue;
                 };
-                if key != "id" {
+                if !key.eq_ignore_ascii_case("id") {
                     continue;
                 }
                 // `?id=8,666` lists several bugs: every comma
                 // piece names its leading digit run.
                 for piece in val.split(',') {
-                    let digits: String = piece.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    if let Ok(id) = digits.parse::<u64>() {
+                    let end = piece.bytes().take_while(u8::is_ascii_digit).count();
+                    if let Ok(id) = piece[..end].parse::<u64>() {
                         if id != 0 {
                             out.insert(id);
                         }
@@ -929,17 +921,54 @@ impl Guard {
                 .unwrap_or(s.len());
             &s[..end]
         }
+        // First ASCII-case-insensitive occurrence of `base` at or
+        // after `at`, on character boundaries at both ends.
+        // Candidates come from one anchor byte of `base` searched
+        // in the byte slice, so a long value with no local URL
+        // costs a byte scan for that anchor, not a per-position
+        // compare of the whole base.
+        fn find_base(hay: &str, base: &str, at: usize) -> Option<usize> {
+            if base.len() > hay.len() || at > hay.len() - base.len() {
+                return None;
+            }
+            let last = hay.len() - base.len();
+            let matches = |pos: usize| {
+                pos <= last
+                    && hay.is_char_boundary(pos)
+                    && hay.is_char_boundary(pos + base.len())
+                    && hay.as_bytes()[pos..pos + base.len()].eq_ignore_ascii_case(base.as_bytes())
+            };
+            // A fold-invariant anchor (dot, slash, digit) matches
+            // one exact byte; an all-letter base anchors on its
+            // first byte in either case.
+            let (idx, byte) = base
+                .bytes()
+                .enumerate()
+                .find(|(_, b)| b.is_ascii() && !b.is_ascii_alphabetic())
+                .unwrap_or((0, base.as_bytes()[0]));
+            let mut from = at + idx;
+            while from <= last + idx {
+                let found = hay.as_bytes()[from..]
+                    .iter()
+                    .position(|b| b.eq_ignore_ascii_case(&byte))?
+                    + from;
+                if matches(found - idx) {
+                    return Some(found - idx);
+                }
+                from = found + 1;
+            }
+            None
+        }
         let mut at = 0;
-        while at <= hay.len() {
-            let Some(found) = hay[at..].find(base) else {
+        while at <= value.len() {
+            let Some(pos) = find_base(value, base, at) else {
                 break;
             };
-            let pos = at + found;
             // A host merely ending in ours is foreign, as the
             // anchored whole-value match already holds: skip it.
             let bounded = pos == 0
                 || !matches!(
-                    hay.as_bytes()[pos - 1],
+                    value.as_bytes()[pos - 1],
                     b'a'..=b'z'
                         | b'A'..=b'Z'
                         | b'0'..=b'9'
@@ -951,20 +980,19 @@ impl Guard {
                 at = pos + 1;
                 continue;
             }
-            let rest = &hay[pos + base.len()..];
-            if let Some(after) = rest.strip_prefix("/show_bug.cgi") {
+            let rest = &value[pos + base.len()..];
+            if let Some(after) = Self::strip_ascii_prefix(rest, "/show_bug.cgi") {
                 if let Some(query) = after.strip_prefix('?') {
                     query_ids(query_part(query), &mut out);
                 }
-            } else if let Some(after) = rest.strip_prefix("/rest/bug") {
+            } else if let Some(after) = Self::strip_ascii_prefix(rest, "/rest/bug") {
                 if let Some(path) = after.strip_prefix('/') {
                     if let Some(query) = path.strip_prefix('?') {
                         query_ids(query_part(query), &mut out);
                     } else {
                         for piece in path.split(',') {
-                            let digits: String =
-                                piece.chars().take_while(|c| c.is_ascii_digit()).collect();
-                            if let Ok(id) = digits.parse::<u64>() {
+                            let end = piece.bytes().take_while(u8::is_ascii_digit).count();
+                            if let Ok(id) = piece[..end].parse::<u64>() {
                                 if id != 0 {
                                     out.insert(id);
                                 }
@@ -976,7 +1004,7 @@ impl Guard {
                 }
             }
             at = pos + base.len();
-            if at >= hay.len() {
+            if at >= value.len() {
                 break;
             }
         }
@@ -2058,6 +2086,22 @@ mod tests {
             (format!("{BASE}/show_bug.cgi?id=666&foo=1"), vec![666]),
             (format!("{BASE}/rest/bug?id=666"), vec![666]),
             (format!("{BASE}/rest/bug/666"), vec![666]),
+            // Scheme, host, path and query key case vary freely.
+            (
+                "HTTPS://BUGZILLA.EXAMPLE.COM/SHOW_BUG.CGI?ID=666".to_string(),
+                vec![666],
+            ),
+            (
+                "see HTTP://Bugzilla.Example.Com/Rest/Bug/666 end".to_string(),
+                vec![666],
+            ),
+            // Multibyte text before the URL: byte offsets into the
+            // value need not land on character boundaries.
+            (
+                "aéééé bugzilla.example.com/show_bug.cgi?id=666".to_string(),
+                vec![666],
+            ),
+            ("1234567éxxxxxxxxxxxx".to_string(), vec![]),
             // `?id=8,666` is Bugzilla's multi-bug search:
             // every comma piece names its leading run.
             (format!("{BASE}/show_bug.cgi?id=8,666"), vec![8, 666]),
@@ -2658,7 +2702,10 @@ mod tests {
     #[test]
     fn see_also_matching_is_anchored_to_this_instance() {
         // A byte-length prefix can end inside a UTF-8 character.
-        assert_eq!(Guard::see_also_local_id("exampleé/rest/bug/5", BASE), None);
+        assert_eq!(
+            Guard::see_also_local_id("bugzilla.example.coé/rest/bug/5", BASE),
+            None
+        );
         // A host that merely starts with ours, or a path that merely contains
         // an id, must not be mistaken for a local bug link.
         assert_eq!(
