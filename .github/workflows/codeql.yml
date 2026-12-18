@@ -33,12 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
+      # Empty queries keeps the CodeQL default suite this workflow
+      # runs; the shared action defaults to security-and-quality.
+      # The category derives as /language:<language>.
+      - uses: geckonia/shared-ci-actions/codeql@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
         with:
-          languages: ${{ matrix.language }}
+          language: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-      - name: Analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3  # v4.39.6
-        with:
-          category: "/language:${{ matrix.language }}"
+          queries: ""

@@ -23,5 +23,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Spell check
-        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba  # v1.53.0
+      - uses: geckonia/shared-ci-actions/typos@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0

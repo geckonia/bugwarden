@@ -31,19 +31,26 @@ jobs:
     # pages, nothing files an issue. GitHub also disables crons after 60 days
     # of repo inactivity, so silence is not by itself proof of a clean tree.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: cargo-deny (advisories)
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa  # v2.1.5
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
         with:
-          manifest-path: Cargo.toml
-          command: check
-          # `arguments` land before the subcommand, `command-arguments`
-          # after it — the check name is the latter. Empty arguments: the
-          # action defaults to --all-features; deny.toml's [graph] owns
-          # feature selection instead.
-          arguments: ""
-          command-arguments: advisories
+          # Keep in sync with rust-toolchain.toml.
+          toolchain: "1.100.1"
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: . -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Advisories only, against a freshly fetched advisory-db. The
+      # shared freshness action installs its pinned cargo-deny and
+      # adds no --all-features; deny.toml's [graph] owns feature
+      # selection.
+      - uses: geckonia/shared-ci-actions/freshness@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
+        with:
+          checks: deny
+          deny-args: check advisories
