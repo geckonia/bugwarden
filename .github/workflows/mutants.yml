@@ -37,11 +37,11 @@ jobs:
     # Not the --in-diff-on-pull_request job #203 offers as the alternative.
     # That works, but the cost is unbounded on a diff into server.rs: minutes
     # of build and test per mutant on a contributor's PR, for a verdict only a
-    # curator can read. The idling that used to be the other half of this
-    # reason is gone -- quicksearch_window's panicking mutants no longer hang
-    # the in-process client to the timeout floor, because a tool handler that
-    # panics is now answered with an internal error (#253) and those tests
-    # fail in seconds. A hang confined to a wiremock harness pays
+    # curator can read. quicksearch_window's panicking mutants fail
+    # in seconds: a tool handler that panics is answered with an
+    # internal error (#253), so those tests do not hang the
+    # in-process client to the timeout floor. A hang confined to a
+    # wiremock harness pays
     # ceil(failing tests / cores) x 30s; that floor is sized in
     # .cargo/mutants.toml, not here.
     runs-on: ubuntu-latest

@@ -210,9 +210,9 @@ type QueuedSend<E> = Pin<Box<dyn Future<Output = Result<(), E>> + Send>>;
 /// A [`Transport`] that answers `server/discover` itself and hands rmcp
 /// every other frame untouched.
 ///
-/// `server/discover` is a probe, but over stdio rmcp used to let it CHOOSE
-/// the session lifecycle before anyone answered it (#267). What commits now
-/// is narrower: `serve_server_with_ct_inner` (rmcp 3.10.0
+/// `server/discover` is a probe, and over stdio it must not
+/// CHOOSE the session lifecycle before anyone answers it (#267).
+/// What commits is narrower: `serve_server_with_ct_inner` (rmcp 3.10.0
 /// `service/server.rs:551-735`) takes the first non-`ping`, non-`discover`
 /// frame with complete `_meta` at a served revision as a commitment to the
 /// handshake-free lifecycle and calls `Peer::set_inline_protocol_version()`
@@ -220,18 +220,18 @@ type QueuedSend<E> = Pin<Box<dyn Future<Output = Result<(), E>> + Send>>;
 /// `initialize` clears and nothing in this build can reset, both it and its
 /// reader being `pub(crate)`. Every subsequent request but `initialize`
 /// that carries no `_meta` is then refused -32602
-/// (`handler/server.rs:109-131`). A probe used to be such a frame, and one
-/// rmcp refused ENDED the process with `ExpectedInitializeRequest`; rmcp
-/// has since answered both in its pre-`initialize` loop (rmcp #1248, #1322).
+/// (`handler/server.rs:109-131`). A probe is such a frame in
+/// rmcp's own loop, and rmcp answers it and a refused frame in
+/// its pre-`initialize` loop (rmcp #1248, #1322), without
+/// ending the process.
 ///
 /// Answering here keeps discover off that path entirely. rmcp's first frame
 /// is then the first one that IS a commitment — `initialize` for a session,
 /// or a `_meta`-carrying request that sets the flag exactly as before. The
 /// per-request gate stays rmcp's and no other frame is intercepted — but a
 /// probe no longer moves rmcp past its pre-`initialize` loop, so a `ping`
-/// after one is answered `{}` there rather than refused -32601 by the
-/// per-request handler (`handler/server.rs:143-149`), which is where a
-/// probe used to leave it.
+/// after one is answered `{}` there rather than refused -32601
+/// by the per-request handler (`handler/server.rs:143-149`).
 ///
 /// http needs none of this: there `serve_negotiated_request_directly`
 /// answers a discover per POST and sets no flag.
@@ -845,9 +845,9 @@ mod discover {
     async fn the_reporter_chain_reaches_the_tool_list() {
         // Issue #267 exactly: a Go SDK client probes with a revision this
         // build does not serve, is told so, falls back to the legacy
-        // handshake — and used to find every later request refused -32602,
-        // because rmcp had already committed the session to the
-        // handshake-free lifecycle on the probe alone.
+        // handshake — and every later request serves normally,
+        // because the probe alone does not commit the session to
+        // the handshake-free lifecycle.
         let mut session = Session::open();
         let probe = session.call(discover(1, meta(UNSERVED))).await;
         assert_eq!(error_code(&probe), -32022, "{probe}");

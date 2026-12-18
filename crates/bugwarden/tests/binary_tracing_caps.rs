@@ -2,9 +2,10 @@
 //! and id arrays (issues #240, #258, #260, #266, #275, #278).
 //!
 //! The audit record caps every client string at 1024 chars before it
-//! reaches the JSONL file or the OTLP audit stream; the `info!` line the
-//! handler opens with used to carry the same text raw, to the same
-//! operator and the same collector. That is a whole-channel defect, so
+//! reaches the JSONL file or the OTLP audit stream; the `info!`
+//! line the handler opens with carries the same text to the same
+//! operator and the same collector, capped the same way. A raw
+//! copy there is a whole-channel defect, so
 //! this drives the real executable: only a process proves the line clears
 //! the DEFAULT filter `main` installs (`RUST_LOG` scrubbed, never set
 //! back) and reaches the stderr writer; `testlog` runs at TRACE under its
@@ -1158,11 +1159,11 @@ async fn rmcps_own_fields_never_reach_stderr_as_raw_control_bytes() {
 }
 
 /// A LINE is the unit an operator greps and a log shipper ships, so a
-/// client field carrying LF used to end the server's line and open one
-/// of its own (#275): the escape set copied from `EscapeGuard` in #266
-/// left LF, CR and TAB raw. Measured on this branch's parent, a `query`
-/// of `a`CR`b`TAB`c`LF plus a hand-written timestamp put a second,
-/// well-formed `INFO bugwarden::server:` line on stderr.
+/// client field carrying LF ends the server's line and opens
+/// one of its own (#275) unless LF, CR and TAB are escaped: a
+/// `query` of `a`CR`b`TAB`c`LF plus a hand-written timestamp
+/// otherwise puts a second, well-formed
+/// `INFO bugwarden::server:` line on stderr.
 ///
 /// U+2028 rides along in the same value. It ends no line HERE — stderr
 /// and this test both split on LF alone — so the count below is blind
@@ -1473,12 +1474,12 @@ async fn a_refused_writes_text_is_a_quoted_debug_field() {
 ///
 /// Two probes, because the budget is spent in rendered characters and a
 /// client picks how many each of its own costs. Plain text spends one
-/// apiece, so 1023 characters used to overflow by exactly the closing
-/// quote while staying inside `Capped`'s own 1024-character slice — the
-/// narrowest window there is, and the one a value-length bound alone
-/// misses. U+2028 spends eight, so 128 of them overflowed where 127 did
-/// not, and the row also shows the last escape dropped whole rather than
-/// half-written.
+/// apiece, so 1023 characters overflow by exactly the closing
+/// quote while staying inside `Capped`'s own 1024-character
+/// slice — the narrowest window there is, and the one a
+/// value-length bound alone misses. U+2028 spends eight, so 128
+/// of them overflow where 127 do not, and the row also shows
+/// the last escape dropped whole rather than half-written.
 ///
 /// The `status` beside the first probe is the client's, and carries a
 /// `key=value` of its own: with the `query` cut open, the server's

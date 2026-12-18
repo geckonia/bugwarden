@@ -66,9 +66,10 @@
 #   * give the collector a read-only bind mount of the directory and run it
 #     as the same uid.
 #
-# Do NOT make the directory world-readable. Do NOT run the collector as
-# root to work around the mode: that swaps a permission problem for a
-# collector process that can rewrite the record it is supposed to preserve.
+# Do NOT make the directory world-readable. Do NOT run the
+# collector as root to bypass the mode: that swaps a permission
+# problem for a collector process that can rewrite the record
+# it is supposed to preserve.
 #
 # ---------------------------------------------------------------------------
 # BEFORE YOU DEPLOY THIS: rotation

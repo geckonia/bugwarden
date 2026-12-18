@@ -539,10 +539,10 @@ async fn a_dead_collector_fails_the_sink_and_open_mode_accounts_with_gaps() {
     // the `open` fail mode (the stdio default) serving continues — as it
     // does for a failing FILE — but the sink reports failure and the
     // undelivered window lands in `audit_gap` records, never silently.
-    // The endpoint refuses by construction: the bind-then-drop ephemeral
-    // port this used to take could be won by a stranger, and one answering
-    // 2xx keeps the sink healthy — the outage this test is about never
-    // happens (#229).
+    // The endpoint refuses by construction: a bind-then-drop
+    // ephemeral port can be won by a stranger, and one answering
+    // 2xx keeps the sink healthy — the outage this test is about
+    // never happens (#229).
     let mock = MockServer::start().await;
     mount_bugzilla(&mock).await;
     let served = exporting_server(&mock, Some(&refused::refused_base_url())).await;

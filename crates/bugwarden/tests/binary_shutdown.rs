@@ -68,8 +68,8 @@
 //!   the rows that separate them are the exchanged-literal ones — which
 //!   is why the four texts differ in more than one word each.
 //!
-//! Both races this file used to lose (#173) were readiness barriers that
-//! did not prove what they had to, and both are answered in `main`:
+//! Both readiness races in this file (#173) are barriers that
+//! must prove what they claim, and both are answered in `main`:
 //! the port is the kernel's choice, read back from the child's own startup
 //! line, so no stranger holding a guessed port can answer for the child;
 //! and `shutdown_signal` arms the handlers *before* that line is logged, so
@@ -371,8 +371,9 @@ impl Server {
     /// `serve`, which additionally writes the classified `serving error`
     /// line; the post-handshake arm writes only the exit line.
     ///
-    /// The levels are asserted here too (#272), because one refused frame
-    /// used to be three ERROR lines before the handshake and two after it.
+    /// The levels are asserted here too (#272), so one refused
+    /// frame stays at the ERROR count below on either side of
+    /// the handshake.
     /// The reader's line is a WARN — the cap doing what it exists for, and
     /// a client repeats it by reconnecting — which leaves bugwarden one
     /// ERROR for the whole refusal, `main` saying the process ended, and
@@ -785,8 +786,9 @@ async fn probe_and_drain(server: &mut Server) -> tokio::task::JoinHandle<()> {
 }
 
 /// Write one over-cap frame, delimiter-free, and ignore the write result:
-/// the child refuses partway through and closes the pipe, so the tail of
-/// this write is expected to fail with `BrokenPipe`. Bounded so a build
+/// the child refuses partway through and closes the pipe, so the
+/// tail of this write fails with `BrokenPipe`. Bounded so a
+/// build
 /// that buffers the whole thing fails here rather than hanging.
 async fn write_an_over_cap_frame(server: &mut Server) {
     let stdin = server.stdin.as_mut().expect("stdin is piped");

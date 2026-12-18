@@ -250,8 +250,8 @@ impl BugWarden {
     /// refusal); `pre_write` is answered after every gate passes but
     /// before the write (the self-reference refusals). Both are pure
     /// functions of the request, built by the caller before the
-    /// assessment, so answering them here preserves the order the
-    /// handlers used to answer them in.
+    /// assessment, so answering them here preserves the handlers'
+    /// answer order.
     pub(crate) async fn guarded_update(
         &self,
         scope: &CallScope<'_>,

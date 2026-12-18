@@ -1,0 +1,28 @@
+---
+name: narration-comments
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel superseded PR runs, but let main runs finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  narration-comments:
+    # Storytelling comments in the diff and in the whole tree: a
+    # comment states current fact or why, in short form. Full
+    # history for the diff scan base.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: geckonia/shared-ci-actions/narration-check@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
