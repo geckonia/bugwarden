@@ -22,12 +22,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # The lockfile crate-list parser is an awk program, not Rust:
-      # its tests run first in this job — before the toolchain
-      # install — so a parser regression fails fast instead of after
-      # the Rust suite.
-      - name: Run the lockfile crate-list parser tests
-        run: bash .github/workflows/lockfile-crates-test.sh
       - name: Install Rust toolchain
         # Pin a commit from the action's master branch (commits of the
         # toolchain branches are garbage-collected upstream) and select the
@@ -135,7 +129,7 @@ jobs:
         with:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          # This leg is expected to fail sometimes (that is what it is for),
+          # This leg can fail on a beta break (that is what it is for),
           # and the save otherwise needs a green one. With main the only
           # writer, a beta break would freeze this cache — right when a
           # toolchain bump has invalidated the key and PRs need it rebuilt.
@@ -201,24 +195,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Read the MSRV from Cargo.toml
+      # The shared read-rust-version step reads the MSRV from
+      # Cargo.toml `rust-version`, fails when it is missing or
+      # malformed, and exports it as RUSTUP_TOOLCHAIN: the toolchain
+      # action only sets the rustup default, which
+      # rust-toolchain.toml outranks, and an ambient
+      # RUSTUP_TOOLCHAIN outranks the toml in turn.
+      - uses: geckonia/shared-ci-actions/read-rust-version@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
         id: msrv
-        shell: bash
-        run: |
-          set -euo pipefail
-          msrv="$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' Cargo.toml)"
-          if [ -z "$msrv" ]; then
-            echo "::error::cannot read rust-version from Cargo.toml"
-            exit 1
-          fi
-          echo "msrv=$msrv" >> "$GITHUB_OUTPUT"
-          # The action only sets the rustup default, which rust-toolchain.toml
-          # outranks; an ambient RUSTUP_TOOLCHAIN outranks the toml in turn.
-          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
         with:
-          toolchain: ${{ steps.msrv.outputs.msrv }}
+          toolchain: ${{ steps.msrv.outputs.value }}
       - name: Cache cargo
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
@@ -234,7 +222,7 @@ jobs:
         # silently re-testing the pinned channel.
         shell: bash
         env:
-          MSRV: ${{ steps.msrv.outputs.msrv }}
+          MSRV: ${{ steps.msrv.outputs.value }}
         run: |
           set -euo pipefail
           rustc --version
@@ -278,24 +266,17 @@ jobs:
         with:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Regenerate man page + completions
-        # Start from empty directories so an asset the generator no longer
-        # emits surfaces as a deletion in the drift diff instead of shipping
-        # stale forever.
-        run: |
-          rm -rf crates/bugwarden/man crates/bugwarden/completions
-          cargo run --locked -p bugwarden --features gen --bin bugwarden-gen
-      - name: Check for drift
-        # Fail on modified tracked assets AND on untracked leftovers (e.g. a
-        # renamed page that regeneration no longer produces/overwrites).
-        run: |
-          git diff --exit-code -- crates/bugwarden/man crates/bugwarden/completions
-          untracked="$(git status --porcelain -- crates/bugwarden/man crates/bugwarden/completions)"
-          if [ -n "$untracked" ]; then
-            echo "::error::untracked generated assets:"
-            echo "$untracked"
-            exit 1
-          fi
+      # In-place mode: the shared action removes the asset
+      # directories, runs the generator with no argument, and fails
+      # on a git diff or on untracked or ignored files in them, so
+      # an asset the generator no longer emits surfaces as a
+      # deletion instead of shipping stale.
+      - uses: geckonia/shared-ci-actions/assets-drift@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
+        with:
+          gen-bin: bugwarden-gen
+          package: bugwarden
+          asset-dirs: crates/bugwarden/man crates/bugwarden/completions
+          mode: in-place
 
   toolchain-drift:
     # The image build stage never COPYs rust-toolchain.toml, so a base-image

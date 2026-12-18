@@ -1,0 +1,43 @@
+# Debug re-run: when a ci run fails, re-run its failed jobs once
+# with debug logging on, so diagnosing a red run needs no
+# debug commit.
+#
+# Guards: only a failure or timed_out conclusion, only the first
+# attempt of a run (a failing debug re-run is attempt 2 and cannot
+# trigger another), and only ci. Release, lockfile-refresh,
+# post-release-bump and automerge stay off the list: their re-runs
+# can re-publish or repeat a write. CodeQL, actionlint, typos,
+# dependency-review, narration-comments, freshness, advisories,
+# mutants and perf gain nothing from debug logs or cost hours to
+# repeat. This workflow never watches itself.
+#
+# A workflow_run-triggered workflow fires only from the default
+# branch, so this is active once it is on main. Debug logs are
+# verbose; GitHub masks registered secrets in them.
+name: debug-rerun
+on:
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun-failed:
+    if: >-
+      ${{ (github.event.workflow_run.conclusion == 'failure'
+      || github.event.workflow_run.conclusion == 'timed_out')
+      && github.event.workflow_run.run_attempt == 1
+      && github.event.workflow_run.name != 'debug-rerun' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: geckonia/shared-ci-actions/debug-rerun@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          conclusion: ${{ github.event.workflow_run.conclusion }}
+          run-attempt: ${{ github.event.workflow_run.run_attempt }}
+          workflow-name: ${{ github.event.workflow_run.name }}

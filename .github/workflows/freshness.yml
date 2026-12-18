@@ -1,0 +1,48 @@
+# Freshness: keep the dependencies from rotting.
+#
+# Runs weekly (and on demand). It fails on a stale Cargo.lock, an
+# unused dependency, an outdated dependency, a cargo-audit
+# advisory, and a cargo-deny policy failure, through the shared
+# freshness action at its pinned tool versions.
+#
+# Separate from ci.yml on purpose: a freshness failure does not
+# block feature PRs. advisories.yml runs the advisories-only deny
+# check in its own slot, so a RustSec advisory surfaces there even
+# when another freshness check fails first here.
+name: freshness
+on:
+  schedule:
+    # Weekly, Mondays 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Weekly + manual: one freshness check at a time, and a hand-fired
+# run finishes rather than being cancelled by the next cron.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
+        with:
+          # Keep in sync with rust-toolchain.toml. The pinned
+          # channel, not the MSRV: the check tools build with the
+          # same compiler as ci.yml.
+          toolchain: "1.100.1"
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: . -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: geckonia/shared-ci-actions/freshness@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
