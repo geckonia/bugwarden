@@ -8,7 +8,10 @@
 
 use std::sync::Arc;
 
-use bugwarden_core::client::{with_upstream_stats, BugzillaClient, BugzillaError, UpstreamStats};
+use bugwarden_core::client::{
+    failure_info, with_upstream_stats, BugzillaClient, BugzillaError, FailureClass, FailureInfo,
+    UpstreamStats,
+};
 use bugwarden_core::guard::{Guard, SearchRequest};
 use bugwarden_core::policy::{Access, Capability, Policy};
 use serde_json::{json, Value};
@@ -32,6 +35,12 @@ fn guard(toml: &str) -> Guard {
 
 fn client(server: &MockServer) -> BugzillaClient {
     BugzillaClient::new(&server.uri(), false, TEST_USER_AGENT).expect("client must build")
+}
+
+/// A client whose transient-retry waits are zero, so a test of the retry
+/// itself does not sleep through the production backoff.
+fn client_no_retry_wait(server: &MockServer) -> BugzillaClient {
+    client(server).with_retry_delays([std::time::Duration::ZERO; 2])
 }
 
 /// Connect-time failure that wiremock's 127.0.0.1 pool cannot serve (#115).
@@ -365,6 +374,303 @@ async fn assess_single_id_failure_makes_exactly_one_request() {
 }
 
 #[tokio::test]
+async fn assess_retries_a_rate_limited_classification_fetch() {
+    // A 429 says nothing about the bug, so the fetch is retried and the
+    // accessible bug is granted instead of denied as unavailable (#474).
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "error": true, "message": "too many requests"
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "bugs": [bug(7, &[], OLD)] })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz = client_no_retry_wait(&server);
+    let stats = Arc::new(UpstreamStats::default());
+    let out = with_upstream_stats(Arc::clone(&stats), g.assess(&bz, KEY, &[7], None)).await;
+
+    assert!(out[&7].0.allows(Capability::Read), "the retry grants");
+    assert_eq!(stats.requests(), 2, "stats count attempts, not fetches");
+    assert_eq!(stats.status(), Some(200));
+}
+
+#[tokio::test]
+async fn assess_rate_limited_exhaustion_denies_after_three_attempts() {
+    // The bound is three attempts; past it the id fails closed on the
+    // same unavailable denial as any other fetch failure (I2, I4).
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "error": true, "message": "too many requests"
+        })))
+        .expect(3)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz = client_no_retry_wait(&server);
+    let out = g.assess(&bz, KEY, &[7], None).await;
+
+    match &out[&7].0 {
+        Access::Denied { rule } => assert_eq!(rule, "unavailable"),
+        other => panic!("exhausted retries must deny, got {other:?}"),
+    }
+    assert!(out[&7].1.is_null());
+}
+
+#[tokio::test]
+async fn assess_does_not_retry_a_server_error() {
+    // A 5xx can depend on what was asked for, so it is not a transient
+    // class: one attempt, then the unavailable denial.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "error": true, "message": "internal server error"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz = client_no_retry_wait(&server);
+    let out = g.assess(&bz, KEY, &[7], None).await;
+
+    match &out[&7].0 {
+        Access::Denied { rule } => assert_eq!(rule, "unavailable"),
+        other => panic!("a 500 must deny, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn disclosable_retries_a_rate_limited_fetch() {
+    // The link-disclosure fetch is a GET like the classification fetch:
+    // a 429 is retried instead of scrubbing every link (I14, #474).
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "error": true, "message": "too many requests"
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "bugs": [bug(8, &[], OLD)] })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz = client_no_retry_wait(&server);
+    let ids = std::collections::BTreeSet::from([8]);
+    let out = g.disclosable(&bz, KEY, &ids, None).await;
+
+    assert_eq!(out, ids, "the retry discloses the public bug");
+}
+
+#[tokio::test]
+async fn a_write_is_not_retried_on_rate_limiting() {
+    // Writes are never retried, 429 included: the caller decides whether
+    // re-issuing is safe.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/bug/7/comment"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "error": true, "message": "too many requests"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let bz = client_no_retry_wait(&server);
+    let err = bz.add_comment(KEY, 7, "hi", false).await.unwrap_err();
+    let typed = err
+        .downcast_ref::<BugzillaError>()
+        .unwrap_or_else(|| panic!("a 429 refusal must be typed: {err:#}"));
+    assert_eq!(typed.http_status(), 429);
+}
+
+#[tokio::test]
+async fn a_timed_out_get_is_retried_once_and_can_still_grant() {
+    // A timeout with no final status seen is transient, bounded at two
+    // attempts because each can wait out the client timeout.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "bugs": [bug(7, &[], OLD)] }))
+                .set_delay(std::time::Duration::from_secs(2)),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "bugs": [bug(7, &[], OLD)] })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz =
+        client_no_retry_wait(&server).with_request_timeout(std::time::Duration::from_millis(200));
+    let out = g.assess(&bz, KEY, &[7], None).await;
+
+    assert!(out[&7].0.allows(Capability::Read), "the retry grants");
+}
+
+#[tokio::test]
+async fn a_timed_out_get_exhausts_at_two_attempts() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "7"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "bugs": [bug(7, &[], OLD)] }))
+                .set_delay(std::time::Duration::from_secs(2)),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let g = guard("");
+    let bz =
+        client_no_retry_wait(&server).with_request_timeout(std::time::Duration::from_millis(200));
+    let out = g.assess(&bz, KEY, &[7], None).await;
+
+    match &out[&7].0 {
+        Access::Denied { rule } => assert_eq!(rule, "unavailable"),
+        other => panic!("exhausted timeouts must deny, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
+    // The response line arrives and the body stalls past the client
+    // timeout: a final status was seen, so the failure is never
+    // retried, and its loggable facts carry that status classed as
+    // transport — not as the timeout class, which is reserved for an
+    // attempt that saw no final status and may have been retried
+    // (#474). The aggregate warn is where an operator reads the
+    // difference, so its fields are pinned with the error's.
+    use std::io::{Read as _, Write as _};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the stall server");
+    let addr = listener.local_addr().expect("stall server address");
+    let accepts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&accepts);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            counted.fetch_add(1, Ordering::SeqCst);
+            // One thread per connection: the stall below must not queue
+            // the next attempt behind it, or that attempt would time
+            // out before its response line instead of during its body.
+            std::thread::spawn(move || {
+                // Consume the request headers before answering, so the
+                // response is not lost to a reset.
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                      content-length: 64\r\n\r\n{\"bugs\": [",
+                );
+                let _ = stream.flush();
+                // Hold the body open past the client's 200 ms timeout.
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            });
+        }
+    });
+
+    let bz = BugzillaClient::new(&format!("http://{addr}"), false, TEST_USER_AGENT)
+        .expect("client must build")
+        .with_retry_delays([std::time::Duration::ZERO; 2])
+        .with_request_timeout(std::time::Duration::from_millis(200));
+
+    let err = bz.get_bugs(KEY, &[7], None).await.unwrap_err();
+    assert_eq!(
+        failure_info(&err),
+        FailureInfo {
+            class: FailureClass::Transport,
+            http_status: Some(200),
+            bugzilla_code: None,
+        },
+        "a body-read failure keeps the status it saw: {err:#}"
+    );
+    assert!(
+        !format!("{err:#} {err:?}").contains(KEY),
+        "the body-read error must not carry the key (I12)"
+    );
+    assert_eq!(accepts.load(Ordering::SeqCst), 1, "one attempt");
+
+    let g = guard("");
+    let mut out = None;
+    let logged = messages_logged_by(async {
+        out = Some(g.assess(&bz, KEY, &[7], None).await);
+    })
+    .await;
+    let out = out.expect("assess ran");
+    match &out[&7].0 {
+        Access::Denied { rule } => assert_eq!(rule, "unavailable"),
+        other => panic!("a stalled body must deny, got {other:?}"),
+    }
+    assert_eq!(
+        accepts.load(Ordering::SeqCst),
+        2,
+        "the classify fetch also made exactly one attempt"
+    );
+    let warn = logged
+        .iter()
+        .find(|line| line.contains("classification fetches failed"))
+        .unwrap_or_else(|| panic!("the aggregate warn must be logged: {logged:?}"));
+    for field in [
+        "failures=1",
+        "transport=1",
+        "timeout=0",
+        "first_http_status=200",
+    ] {
+        assert!(warn.contains(field), "warn must carry {field}: {warn}");
+    }
+    assert!(!warn.contains(KEY), "warn must not carry the key: {warn}");
+}
+
+#[tokio::test]
 async fn comment_privacy_needs_policy_and_request_opt_in() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -466,7 +772,9 @@ async fn api_key_absent_from_transport_error_i12() {
     // Point at an address the wiremock pool can never occupy: reqwest
     // yields a connect error whose URL would contain the api_key query
     // parameter — sanitize must strip it.
-    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT).expect("client");
+    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT)
+        .expect("client")
+        .with_retry_delays([std::time::Duration::ZERO; 2]);
 
     let err = tokio::time::timeout(REFUSED_CONNECT_BUDGET, bz.get_bugs(KEY, &[1], None))
         .await
@@ -1290,21 +1598,48 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// The `message` field of one event.
+/// Every field of one event, as `name=value` pairs: the message says
+/// which line it is, and the rest pin what the line may carry (I12).
 struct Message(String);
 
-impl tracing::field::Visit for Message {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.0 = format!("{value:?}");
+impl Message {
+    fn push(&mut self, field: &tracing::field::Field, value: String) {
+        if !self.0.is_empty() {
+            self.0.push(' ');
         }
+        self.0.push_str(field.name());
+        self.0.push('=');
+        self.0.push_str(&value);
     }
 }
 
-/// Records the message of every `bugwarden_core` event on the capturing
+impl tracing::field::Visit for Message {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.push(field, format!("{value:?}"));
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        self.push(field, value.to_string());
+    }
+
+    fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+        self.push(field, value.to_string());
+    }
+
+    fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+        self.push(field, value.to_string());
+    }
+
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        self.push(field, value.to_string());
+    }
+}
+
+/// Records the fields of every `bugwarden_core` event on the capturing
 /// thread. Hand-rolled rather than pulled in from tracing-subscriber: all it
-/// has to answer is whether one line was emitted. Everything else keeps the
-/// `Interest::never()` short-circuit it had before the subscriber existed.
+/// has to answer is which lines were emitted and what they carried.
+/// Everything else keeps the `Interest::never()` short-circuit it had
+/// before the subscriber existed.
 struct CaptureSubscriber;
 
 impl tracing::Subscriber for CaptureSubscriber {
@@ -1498,7 +1833,9 @@ async fn client_whoami_missing_non_string_or_blank_name_is_a_failure() {
 async fn whoami_api_key_absent_from_transport_error_i12() {
     // Same pattern as api_key_absent_from_transport_error_i12: a connect
     // error's URL would carry api_key=... — sanitize must strip it.
-    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT).expect("client");
+    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT)
+        .expect("client")
+        .with_retry_delays([std::time::Duration::ZERO; 2]);
 
     let err = tokio::time::timeout(REFUSED_CONNECT_BUDGET, bz.whoami(KEY))
         .await
@@ -1573,7 +1910,9 @@ async fn client_valid_login_unusable_shape_is_an_error_never_false() {
 
 #[tokio::test]
 async fn valid_login_api_key_absent_from_transport_error_i12() {
-    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT).expect("client");
+    let bz = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT)
+        .expect("client")
+        .with_retry_delays([std::time::Duration::ZERO; 2]);
 
     let err = tokio::time::timeout(
         REFUSED_CONNECT_BUDGET,
@@ -1757,8 +2096,8 @@ async fn upstream_stats_count_every_request_inside_the_scope_and_none_outside() 
 
 #[tokio::test]
 async fn upstream_stats_count_a_failed_request_with_no_status() {
-    // A request that never got a response line still cost a round trip, so
-    // it is counted — but there is no status to report, and the previous
+    // A request that never got a final response line still cost a round
+    // trip, so it is counted — but there is no status to report, and the previous
     // request's must not stand in for it.
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -1768,7 +2107,8 @@ async fn upstream_stats_count_a_failed_request_with_no_status() {
         .await;
     let reachable = client(&server);
     let refused = BugzillaClient::new(&refused_base_url(), false, TEST_USER_AGENT)
-        .expect("client must build");
+        .expect("client must build")
+        .with_retry_delays([std::time::Duration::ZERO; 2]);
 
     let stats = Arc::new(UpstreamStats::default());
     tokio::time::timeout(
@@ -1782,11 +2122,14 @@ async fn upstream_stats_count_a_failed_request_with_no_status() {
     .await
     .expect("a refused loopback connect must not hang");
 
-    assert_eq!(stats.requests(), 2, "both round trips cost something");
+    // The 404 cost one attempt; the refused GET is a connect failure, a
+    // transient class, so it cost three. Attempts are counted, not
+    // logical requests.
+    assert_eq!(stats.requests(), 4, "every attempt costs something");
     assert_eq!(
         stats.status(),
         None,
-        "the last request produced no response, so no status is reported"
+        "the last request produced no final response, so no status is reported"
     );
 }
 

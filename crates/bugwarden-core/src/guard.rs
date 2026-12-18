@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
-use crate::client::{BugzillaClient, CLASSIFY_FIELDS};
+use crate::client::{failure_info, BugzillaClient, FailureClass, CLASSIFY_FIELDS};
 use crate::custom_fields::CustomFieldKind;
 use crate::policy::{
     Access, BugMeta, Capability, IdentitySource, Operation, Policy, RULE_UNAVAILABLE,
@@ -124,7 +124,7 @@ impl Guard {
 
     /// Largest number of distinct ids one [`Guard::assess`] call will fetch.
     ///
-    /// Classification costs one upstream request per distinct id, so the id
+    /// Classification costs one upstream fetch per distinct id, so the id
     /// count multiplies the work a caller can demand of the Bugzilla behind
     /// this server. The bound lives here, in the crate that owns the fan-out,
     /// rather than in whichever binary happens to call it: `assess` is public
@@ -133,10 +133,18 @@ impl Guard {
 
     /// Classify `ids` against the policy.
     ///
-    /// Fetches `CLASSIFY_FIELDS` with exactly ONE request per distinct id,
-    /// sequentially, whatever the outcome. The upstream request count is
+    /// Fetches `CLASSIFY_FIELDS` with exactly ONE fetch per distinct id,
+    /// sequentially, whatever the outcome. The upstream fetch count is
     /// therefore a function of the requested ids alone and never of what the
-    /// answers turn out to be (I2).
+    /// answers turn out to be (I2). A fetch is a GET, so the client may
+    /// retry it after a content-independent transient failure (HTTP 429,
+    /// a timeout or connect error with no final status seen); the attempt
+    /// count is then a function of the ids and those failure classes
+    /// only, never of a bug's content or existence — under the residual
+    /// assumption on throttling, timeouts, connection failures and
+    /// redirect routing recorded in DESIGN.md (I2). A
+    /// [`BugzillaClient::without_retry`] client makes exactly one
+    /// attempt per id.
     ///
     /// This is why the batch is gone. How a batch answers for an id it will
     /// not serve is deployment-dependent: `/rest/bug?id=..` routes to
@@ -181,12 +189,29 @@ impl Guard {
         // SERVER reported. Requested ids are only trusted when the response
         // actually contains a bug with that id (fail closed).
         //
-        // One request per DISTINCT id, unconditionally: the work done must not
-        // depend on the answers, or the clock becomes an oracle (I2). Repeats
+        // One fetch per DISTINCT id, unconditionally: the work done must not
+        // depend on the answers, or the clock becomes an oracle (I2). The
+        // client's transient retry is the one widening, and its classes do
+        // not depend on the answers either, under the I2 residual. Repeats
         // in `ids` are collapsed so a caller cannot inflate the cost, or read
         // anything into it, by asking for the same bug twice.
         let mut fetched: BTreeMap<u64, Value> = BTreeMap::new();
         let mut requested: BTreeSet<u64> = BTreeSet::new();
+        // Fetch failures by class, for the one aggregate warn below: an
+        // all-denied batch is an upstream incident until proven otherwise,
+        // and the class counts are what an operator needs to tell a
+        // throttling burst from a policy. The first status and code ride
+        // along; no message, key or URL does (I12).
+        let mut failures: u32 = 0;
+        let mut rate_limited: u32 = 0;
+        let mut timeout: u32 = 0;
+        let mut connect: u32 = 0;
+        let mut http_client_error: u32 = 0;
+        let mut http_server_error: u32 = 0;
+        let mut transport: u32 = 0;
+        let mut other: u32 = 0;
+        let mut first_http_status: Option<u16> = None;
+        let mut first_bugzilla_code: Option<i64> = None;
         for &id in ids {
             if !requested.insert(id) {
                 continue;
@@ -221,8 +246,39 @@ impl Guard {
                     // all indistinguishable from here, and all fail closed
                     // below (I4). Never logged with the key (I12).
                     tracing::debug!(id, error = ?QuotedError(&err), "classification fetch failed");
+                    let info = failure_info(&err);
+                    if failures == 0 {
+                        first_http_status = info.http_status;
+                        first_bugzilla_code = info.bugzilla_code;
+                    }
+                    failures += 1;
+                    match info.class {
+                        FailureClass::RateLimited => rate_limited += 1,
+                        FailureClass::Timeout => timeout += 1,
+                        FailureClass::Connect => connect += 1,
+                        FailureClass::HttpClientError => http_client_error += 1,
+                        FailureClass::HttpServerError => http_server_error += 1,
+                        FailureClass::Transport => transport += 1,
+                        FailureClass::Other => other += 1,
+                    }
                 }
             }
+        }
+
+        if failures > 0 {
+            tracing::warn!(
+                failures,
+                rate_limited,
+                timeout,
+                connect,
+                http_client_error,
+                http_server_error,
+                transport,
+                other,
+                first_http_status,
+                first_bugzilla_code,
+                "classification fetches failed; denying those ids"
+            );
         }
 
         for &id in ids {
@@ -457,10 +513,11 @@ impl Guard {
     /// already apply to link targets (I8/I11), because a link and a written
     /// link disclose the same fact: that this bug exists.
     ///
-    /// One batched request whatever the ids, unlike [`Guard::assess`]: these
+    /// One batched fetch whatever the ids, unlike [`Guard::assess`]: these
     /// ids come from Bugzilla's own answer, not from the client, so their
-    /// number is not something a client can choose to probe with. A failed
-    /// fetch yields the empty set — everything is scrubbed (I4).
+    /// number is not something a client can choose to probe with. The
+    /// client's transient GET retry applies as it does to every fetch. A
+    /// failed fetch yields the empty set — everything is scrubbed (I4).
     pub async fn disclosable(
         &self,
         bz: &BugzillaClient,
@@ -482,7 +539,19 @@ impl Guard {
         let envelope = match bz.get_bugs(key, &wanted, Some(CLASSIFY_FIELDS)).await {
             Ok(v) => v,
             Err(err) => {
-                tracing::debug!(error = ?QuotedError(&err), "link disclosure fetch failed; scrubbing all");
+                // Warn with the class, status and code only; the text,
+                // which can name a hidden bug, stays at debug, quoted
+                // (I12). Scrubbing everything is the fail-closed answer
+                // (I4), and it is silent to the client, so this line is
+                // the operator's only signal.
+                let info = failure_info(&err);
+                tracing::warn!(
+                    class = info.class.as_str(),
+                    http_status = info.http_status,
+                    bugzilla_code = info.bugzilla_code,
+                    "link disclosure fetch failed; scrubbing all"
+                );
+                tracing::debug!(error = ?QuotedError(&err), "link disclosure fetch failure text");
                 return BTreeSet::new();
             }
         };
@@ -1349,7 +1418,8 @@ impl Guard {
     ///   HTTP request — a policy without `created_by_me` never costs a
     ///   lookup, under either identity source;
     /// - `global.identity_source = "whoami"` (the default): performs
-    ///   exactly one `GET /rest/whoami` and returns the account's login,
+    ///   one `GET /rest/whoami` fetch (the client's transient retry
+    ///   applies) and returns the account's login,
     ///   mapping every failure to `None` (the sanitized error is
     ///   warn-logged — never the key, I12). `None` makes every
     ///   `created_by_me` criterion undecidable, which denies every

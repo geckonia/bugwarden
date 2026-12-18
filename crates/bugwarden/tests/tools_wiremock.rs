@@ -104,8 +104,13 @@ async fn client_for(policy: &str, mock: &MockServer) -> RunningService<RoleClien
     let guard = Arc::new(Guard {
         policy: Policy::from_toml_str(policy).expect("test policy must parse"),
     });
-    let bz =
-        Arc::new(BugzillaClient::new(&mock.uri(), false, USER_AGENT).expect("client must build"));
+    // Zero retry waits: a test that meets a transient failure asserts the
+    // attempt count, and must not sleep through the production backoff.
+    let bz = Arc::new(
+        BugzillaClient::new(&mock.uri(), false, USER_AGENT)
+            .expect("client must build")
+            .with_retry_delays([std::time::Duration::ZERO; 2]),
+    );
     let server = BugWarden::new(cfg, guard, bz).expect("server must build");
 
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
@@ -405,6 +410,104 @@ async fn create_bug_policy_and_upstream_refusals_are_indistinguishable() {
         1,
         "an upstream refusal costs the same one request"
     );
+}
+
+#[tokio::test]
+async fn a_rate_limited_refusal_pad_costs_one_attempt_like_the_write() {
+    // The pad stands in for the write the refusal replaces, and a write
+    // is never retried: a 429 pad that retried would make a policy
+    // refusal slower than an upstream refusal under throttling, which
+    // is the oracle the pad exists to close (I2, #474). The pad's
+    // result is discarded, so the retry would buy nothing either.
+    let denied = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "0"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "error": true, "message": "too many requests"
+        })))
+        .expect(1)
+        .mount(&denied)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/rest/bug"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1 })))
+        .expect(0)
+        .mount(&denied)
+        .await;
+    let client = client_for(
+        concat!(
+            "[[rule]]\nname = \"hide-secret\"\naction = \"deny\"\n",
+            "[rule.match]\nproducts = [\"Secret*\"]\n",
+        ),
+        &denied,
+    )
+    .await;
+    let refused = call(&client, "create_bug", create_args("SecretSauce")).await;
+    assert!(is_error(&refused), "policy-denied filing must be refused");
+    assert_eq!(text_of(&refused), CREATE_DENIAL);
+    assert_eq!(
+        denied.received_requests().await.unwrap().len(),
+        1,
+        "a rate-limited create pad costs one attempt, like the POST"
+    );
+
+    // move_bug's final leg is the same shape: pad against the PUT.
+    let args = json!({
+        "bug_id": 7,
+        "product": "SUSE Linux",
+        "component": "Basesystem",
+        "version": "16.1",
+        "target_milestone": "GA",
+    });
+    let base = "default_action = \"allow\"\n[global]\nallow_moves = true\n";
+    for (case, rule, pad_hits, put_status) in [
+        (
+            "source denied, pad rate-limited",
+            "[[rule]]\nname = \"source\"\naction = \"deny\"\n[rule.match]\nproducts = [\"openSUSE\"]\n",
+            1,
+            200,
+        ),
+        ("allowed, PUT rate-limited", "", 0, 429),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/product"))
+            .and(query_param("names", "SUSE Linux"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "products": [{"name": "SUSE Linux", "components": [{"name": "Basesystem"}]}]
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        mount_classify(&mock, world_readable_bug(7)).await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "0"))
+            .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+                "error": true, "message": "too many requests"
+            })))
+            .expect(pad_hits)
+            .mount(&mock)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/7"))
+            .respond_with(ResponseTemplate::new(put_status).set_body_json(json!({
+                "error": true, "message": "too many requests"
+            })))
+            .expect(1 - pad_hits)
+            .mount(&mock)
+            .await;
+        let client = client_for(&format!("{base}{rule}"), &mock).await;
+        let reply = call(&client, "move_bug", args.clone()).await;
+        assert!(is_error(&reply), "{case}");
+        assert_eq!(text_of(&reply), "Failed to move bug", "{case}");
+        assert_eq!(
+            mock.received_requests().await.unwrap().len(),
+            3,
+            "{case}: catalog, classify, and one attempt on the final leg"
+        );
+    }
 }
 
 /// Mount a create POST that Bugzilla refuses with `code`, once, carrying
@@ -3999,7 +4102,11 @@ async fn whoami_transport_error_does_not_leak_the_api_key_i12() {
     let guard = Arc::new(Guard {
         policy: Policy::from_toml_str(IDENTITY_POLICY).expect("test policy must parse"),
     });
-    let bz = Arc::new(BugzillaClient::new(&base, false, USER_AGENT).expect("client must build"));
+    let bz = Arc::new(
+        BugzillaClient::new(&base, false, USER_AGENT)
+            .expect("client must build")
+            .with_retry_delays([std::time::Duration::ZERO; 2]),
+    );
     let server = BugWarden::new(cfg, guard, bz).expect("server must build");
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     tokio::spawn(async move {
@@ -5580,7 +5687,11 @@ async fn read_tool_transport_errors_answer_the_fixed_line() {
     let guard = Arc::new(Guard {
         policy: Policy::from_toml_str(DISCOVERY_POLICY).expect("test policy must parse"),
     });
-    let bz = Arc::new(BugzillaClient::new(&base, false, USER_AGENT).expect("client must build"));
+    let bz = Arc::new(
+        BugzillaClient::new(&base, false, USER_AGENT)
+            .expect("client must build")
+            .with_retry_delays([std::time::Duration::ZERO; 2]),
+    );
     let server = BugWarden::new(cfg, guard, bz).expect("server must build");
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     tokio::spawn(async move {

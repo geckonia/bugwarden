@@ -8,6 +8,24 @@
 //! request logging records only the HTTP method and path — never the query
 //! string.
 //!
+//! A GET is retried a bounded number of times when it fails in a way that
+//! does not depend on what was asked for: HTTP 429, or a transport failure
+//! with no final response status seen that is a timeout or a connect
+//! error. Every other failure — a 5xx or 4xx status, an error envelope, a
+//! non-JSON body, a body that fails to read — is returned after one
+//! attempt, and writes are never retried. A [`BugzillaClient::without_retry`]
+//! client makes exactly one attempt at every request, GETs included. The
+//! retry classes are the ones whose occurrence carries no information
+//! about a bug's content or existence, so the extra attempts cannot split
+//! a uniform denial (I2) into distinguishable answers. That rests on a
+//! residual assumption, recorded in DESIGN.md: the deployment's
+//! throttling, timeouts (upstream processing time included), connection
+//! failures and redirect routing do not depend on which bug was named.
+//! Redirect routing belongs in it because nothing overrides reqwest's
+//! default redirect policy: a transport failure can occur on a later hop,
+//! after a redirect status was seen, and only the absence of a final
+//! status is known at the retry decision.
+//!
 //! The `User-Agent` every request carries is supplied by the caller and
 //! never derived here: this is a library, so a value built from its own
 //! `CARGO_PKG_*` would name `bugwarden-core` in the access log of every
@@ -46,7 +64,8 @@ pub struct UpstreamStats {
     /// Microseconds, summed; rounding each request to whole milliseconds
     /// would floor a fast server's every wait to zero and lose the total.
     latency_us: AtomicU64,
-    /// Status of the last request to complete, `0` for "no response".
+    /// Status of the last request to complete, `0` for "no final
+    /// response".
     status: AtomicU32,
 }
 
@@ -65,9 +84,11 @@ impl UpstreamStats {
 
     /// How many requests this client issued — REST and otherwise (the
     /// quicksearch syntax page is `page.cgi`), counted whether they
-    /// succeeded or not. Dispatches, not wire requests: nothing overrides
-    /// reqwest's default redirect policy, so a followed redirect chain is
-    /// one request here and several on the wire.
+    /// succeeded or not. Attempts, not logical requests: a GET retried
+    /// after a transient failure counts once per attempt. Dispatches, not
+    /// wire requests: nothing overrides reqwest's default redirect policy,
+    /// so a followed redirect chain is one request here and several on
+    /// the wire.
     pub fn requests(&self) -> u32 {
         self.requests.load(Ordering::Relaxed)
     }
@@ -80,9 +101,10 @@ impl UpstreamStats {
     }
 
     /// HTTP status of the last request to complete. `None` when that
-    /// request produced no response at all (a transport failure or a
-    /// timeout), which is deliberately not distinguished from "no request
-    /// was made": both mean no status was observed.
+    /// request produced no final response (a transport failure or a
+    /// timeout — a redirect status may still have been seen on an
+    /// earlier hop), which is deliberately not distinguished from "no
+    /// request was made": both mean no final status was observed.
     pub fn status(&self) -> Option<u16> {
         match self.status.load(Ordering::Relaxed) {
             0 => None,
@@ -110,13 +132,25 @@ pub const CLASSIFY_FIELDS: &str =
 /// suffix).
 const TIMESTAMP_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
 
+/// Per-attempt timeout a client carries unless overridden.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Waits before the second and third attempt of a retried GET, before
+/// jitter. A `Retry-After` on a 429 raises the wait, capped at
+/// [`RETRY_AFTER_CAP`].
+const DEFAULT_RETRY_DELAYS: [Duration; 2] =
+    [Duration::from_millis(300), Duration::from_millis(1_200)];
+
+/// Longest wait a 429's `Retry-After` can impose.
+const RETRY_AFTER_CAP: Duration = Duration::from_secs(2);
+
 /// Async client for the Bugzilla REST API.
 ///
-/// Built once at startup; the underlying [`reqwest::Client`] carries a 30
-/// second timeout and the caller's `User-Agent`, and is reused for every
-/// request. Authentication is applied per request: `Authorization: Bearer
-/// {key}` when `use_auth_header` is set, otherwise an `api_key` query
-/// parameter.
+/// Built once at startup; the underlying [`reqwest::Client`] carries the
+/// caller's `User-Agent` and is reused for every request. Each attempt
+/// carries a 30 second timeout unless overridden. Authentication is
+/// applied per request: `Authorization: Bearer {key}` when
+/// `use_auth_header` is set, otherwise an `api_key` query parameter.
 #[derive(Debug, Clone)]
 pub struct BugzillaClient {
     /// Server base URL with any trailing `/` trimmed.
@@ -125,6 +159,13 @@ pub struct BugzillaClient {
     api_url: String,
     http: reqwest::Client,
     use_auth_header: bool,
+    /// Timeout applied to each attempt, body read included.
+    timeout: Duration,
+    /// Waits before the second and third attempt of a retried GET.
+    retry_delays: [Duration; 2],
+    /// Whether a GET may be retried after a transient failure. Off only
+    /// on a [`BugzillaClient::without_retry`] client.
+    retry: bool,
 }
 
 impl BugzillaClient {
@@ -155,7 +196,7 @@ impl BugzillaClient {
         let base_url = base_url.trim_end_matches('/').to_string();
         let api_url = format!("{base_url}/rest");
         let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
+            .timeout(DEFAULT_TIMEOUT)
             .user_agent(user_agent)
             .build()
             .map_err(sanitize)?;
@@ -164,7 +205,42 @@ impl BugzillaClient {
             api_url,
             http,
             use_auth_header,
+            timeout: DEFAULT_TIMEOUT,
+            retry_delays: DEFAULT_RETRY_DELAYS,
+            retry: true,
         })
+    }
+
+    /// Override the per-attempt timeout (30 seconds by default). The
+    /// timeout covers one attempt including its body read, so a retried
+    /// GET can wait it out twice (timeout failures) or not at all
+    /// (connect and 429 failures answer sooner).
+    pub fn with_request_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Override the waits before the second and third attempt of a
+    /// retried GET (300 ms and 1.2 s by default, jittered). A 429's
+    /// `Retry-After` still raises the wait, capped at two seconds.
+    /// Zero waits make a test of the retry itself sleep-free.
+    pub fn with_retry_delays(mut self, delays: [Duration; 2]) -> Self {
+        self.retry_delays = delays;
+        self
+    }
+
+    /// A client identical to this one except that it never retries:
+    /// every request, GETs included, makes exactly one attempt.
+    ///
+    /// For a fetch whose result is discarded and which stands in for a
+    /// write — a refusal pad — so its attempt count and backoff match
+    /// the write's instead of splitting the refusal by latency under
+    /// throttling or an outage (I2). The retry would buy nothing there:
+    /// the answer is thrown away either way.
+    pub fn without_retry(&self) -> Self {
+        let mut client = self.clone();
+        client.retry = false;
+        client
     }
 
     /// The server base URL (no trailing slash).
@@ -688,32 +764,96 @@ impl BugzillaClient {
     ///
     /// Every request the client makes passes through here, which is what
     /// makes it the one honest place to count them for
-    /// [`with_upstream_stats`].
+    /// [`with_upstream_stats`] — per attempt, so a retried GET counts each
+    /// time it goes out.
+    ///
+    /// A GET that fails transiently is retried here, at the one layer that
+    /// knows whether a final response status was seen: HTTP 429 after its
+    /// body read, or a transport error with no final status seen that is
+    /// a timeout or a connect error. "Final" because a followed redirect
+    /// chain can fail on a later hop, after a redirect status was seen;
+    /// the residual assumption (module doc) covers redirect routing and
+    /// timeouts, upstream processing time included. A body that fails to
+    /// read is never retried, even under a 429 — a final status was seen,
+    /// so the failure is not in the content-independent classes. Writes
+    /// are never retried: a POST or PUT that timed out may already have
+    /// landed. Neither is any request on a
+    /// [`BugzillaClient::without_retry`] client.
     async fn send(
         &self,
         rb: reqwest::RequestBuilder,
         method: &str,
         path: &str,
     ) -> Result<(reqwest::StatusCode, String)> {
-        tracing::debug!(method, path, "bugzilla request");
-        let started = Instant::now();
-        let (seen, out) = match rb.send().await {
-            Ok(resp) => {
-                // Read before the body: a body that fails to read still had
-                // a response line, and that status is the observed one.
-                let status = resp.status();
-                let out = match resp.text().await {
-                    Ok(body) => Ok((status, body)),
-                    Err(e) => Err(sanitize(e)),
-                };
-                (Some(status.as_u16()), out)
+        let mut current = rb;
+        let mut attempt: u32 = 0;
+        loop {
+            attempt += 1;
+            // Cloned before the attempt consumes it, and only for a GET on
+            // a retrying client: a request that cannot be cloned is sent
+            // once.
+            let next = if method == "GET" && self.retry {
+                current.try_clone()
+            } else {
+                None
+            };
+            tracing::debug!(method, path, attempt, "bugzilla request");
+            let started = Instant::now();
+            let (seen, out, transient) = match current.timeout(self.timeout).send().await {
+                Ok(resp) => {
+                    // Read before the body: a body that fails to read still
+                    // had a response line, and that status is the observed
+                    // one.
+                    let status = resp.status();
+                    let retry_after = retry_after(resp.headers());
+                    match resp.text().await {
+                        Ok(body) => {
+                            let transient =
+                                transient_status(status).map(|class| (class, retry_after));
+                            (Some(status.as_u16()), Ok((status, body)), transient)
+                        }
+                        Err(e) => (
+                            Some(status.as_u16()),
+                            Err(BodyReadError {
+                                http_status: status.as_u16(),
+                                source: e.without_url(),
+                            }
+                            .into()),
+                            None,
+                        ),
+                    }
+                }
+                Err(e) => {
+                    let transient =
+                        transient_transport(e.is_timeout(), e.is_connect()).map(|c| (c, None));
+                    (None, Err(sanitize(e)), transient)
+                }
+            };
+            // Three integers only, never the URL, headers, body or error
+            // (I12). No scope installed (startup preflight, an embedder) is
+            // a no-op.
+            let _ = UPSTREAM.try_with(|stats| stats.record(started.elapsed(), seen));
+            match (transient, next) {
+                (Some((class, retry_after)), Some(next)) if attempt < class.max_attempts() => {
+                    let wait = retry_wait(
+                        self.retry_delays[(attempt - 1) as usize],
+                        retry_after,
+                        jitter_seed(),
+                    );
+                    tracing::debug!(
+                        method,
+                        path,
+                        attempt,
+                        class = class.as_str(),
+                        wait_ms = wait.as_millis(),
+                        "retrying transient bugzilla failure"
+                    );
+                    tokio::time::sleep(wait).await;
+                    current = next;
+                }
+                _ => return out,
             }
-            Err(e) => (None, Err(sanitize(e))),
-        };
-        // Three integers only, never the URL, headers, body or error (I12).
-        // No scope installed (startup preflight, an embedder) is a no-op.
-        let _ = UPSTREAM.try_with(|stats| stats.record(started.elapsed(), seen));
-        out
+        }
     }
 
     /// Authenticated GET of a REST path (relative to `{base_url}/rest`)
@@ -775,11 +915,220 @@ fn sanitize(e: reqwest::Error) -> anyhow::Error {
     anyhow::Error::new(e.without_url())
 }
 
+/// A response body that failed to read, carrying the final status that
+/// was seen before the failure. The reqwest error alone loses it — a
+/// body-read timeout has `is_timeout()` set and no status — so
+/// [`failure_info`] would class the failure as the retried timeout class
+/// with no status, indistinguishable from an exhausted transient
+/// timeout. `Display` is the sanitized reqwest error's own text, so
+/// nothing a caller prints changes; the status is for
+/// [`failure_info`] alone.
+struct BodyReadError {
+    http_status: u16,
+    source: reqwest::Error,
+}
+
+impl fmt::Display for BodyReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.source.fmt(f)
+    }
+}
+
+impl fmt::Debug for BodyReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BodyReadError")
+            .field("http_status", &self.http_status)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
+impl std::error::Error for BodyReadError {}
+
+/// How an upstream failure is classed for server-side logging.
+///
+/// The first three classes are the content-independent ones a GET is
+/// retried on; the rest are returned after one attempt. The class, the
+/// HTTP status and Bugzilla's numeric code are all a warn line may carry
+/// about a failure whose text can name a hidden bug (I12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureClass {
+    /// HTTP 429: the deployment is throttling.
+    RateLimited,
+    /// No final response status seen and the attempt timed out.
+    Timeout,
+    /// No final response status seen and the connection failed.
+    Connect,
+    /// A 4xx status other than 429.
+    HttpClientError,
+    /// A 5xx status.
+    HttpServerError,
+    /// A transport failure that is neither a timeout nor a connect error.
+    /// A body that failed to read classes here whatever cut it short —
+    /// a final status was seen, so it is not the retried timeout class —
+    /// and [`FailureInfo::http_status`] carries that status.
+    Transport,
+    /// A completed exchange that still failed: an error envelope under a
+    /// 2xx status, a non-JSON 2xx body, or a response shape this client
+    /// refuses.
+    Other,
+}
+
+impl FailureClass {
+    /// The log-field spelling of the class.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::RateLimited => "rate_limited",
+            Self::Timeout => "timeout",
+            Self::Connect => "connect",
+            Self::HttpClientError => "http_client_error",
+            Self::HttpServerError => "http_server_error",
+            Self::Transport => "transport",
+            Self::Other => "other",
+        }
+    }
+
+    /// Attempts a GET failing in this class may make in total. A timeout
+    /// attempt can wait out the whole client timeout, so it gets one
+    /// retry where the fast-answering classes get two; every other class
+    /// is never retried.
+    fn max_attempts(&self) -> u32 {
+        match self {
+            Self::Timeout => 2,
+            Self::RateLimited | Self::Connect => 3,
+            Self::HttpClientError | Self::HttpServerError | Self::Transport | Self::Other => 1,
+        }
+    }
+}
+
+/// The loggable facts about an upstream failure: its class, the HTTP
+/// status when one was seen, and Bugzilla's numeric code when the error
+/// envelope carried one. Never the message, the URL or the key (I12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailureInfo {
+    /// The failure class.
+    pub class: FailureClass,
+    /// HTTP status, when a final response line arrived — a body-read
+    /// failure included, whose status was seen before the body failed.
+    pub http_status: Option<u16>,
+    /// Bugzilla's numeric error code, from the error envelope only.
+    pub bugzilla_code: Option<i64>,
+}
+
+/// Class an error this client returned, for a warn line that must not
+/// carry its text. A body-read failure classes
+/// [`FailureClass::Transport`] with the final status it saw, never as
+/// the timeout or connect class: those name an attempt that saw no
+/// final status, and only those retry.
+pub fn failure_info(err: &anyhow::Error) -> FailureInfo {
+    if let Some(body) = err.downcast_ref::<BodyReadError>() {
+        return FailureInfo {
+            class: FailureClass::Transport,
+            http_status: Some(body.http_status),
+            bugzilla_code: None,
+        };
+    }
+    if let Some(bz) = err.downcast_ref::<BugzillaError>() {
+        let status = bz.http_status();
+        let class = match status {
+            429 => FailureClass::RateLimited,
+            400..=499 => FailureClass::HttpClientError,
+            500..=599 => FailureClass::HttpServerError,
+            _ => FailureClass::Other,
+        };
+        return FailureInfo {
+            class,
+            http_status: Some(status),
+            bugzilla_code: bz.code(),
+        };
+    }
+    if let Some(e) = err.downcast_ref::<reqwest::Error>() {
+        let class = if e.is_timeout() {
+            FailureClass::Timeout
+        } else if e.is_connect() {
+            FailureClass::Connect
+        } else {
+            FailureClass::Transport
+        };
+        return FailureInfo {
+            class,
+            http_status: e.status().map(|s| s.as_u16()),
+            bugzilla_code: None,
+        };
+    }
+    FailureInfo {
+        class: FailureClass::Other,
+        http_status: None,
+        bugzilla_code: None,
+    }
+}
+
+/// The transient class of a completed exchange, when it has one: only a
+/// 429, whatever its body said. Every other status — 5xx included — can
+/// depend on what was asked for, so it is never retried.
+fn transient_status(status: reqwest::StatusCode) -> Option<FailureClass> {
+    (status == reqwest::StatusCode::TOO_MANY_REQUESTS).then_some(FailureClass::RateLimited)
+}
+
+/// The transient class of a transport failure with no final response
+/// status seen, when it has one. A timeout is classed before a connect
+/// error:
+/// a connect that times out is both, and the timeout bound is the one
+/// that limits the total wait.
+fn transient_transport(is_timeout: bool, is_connect: bool) -> Option<FailureClass> {
+    if is_timeout {
+        Some(FailureClass::Timeout)
+    } else if is_connect {
+        Some(FailureClass::Connect)
+    } else {
+        None
+    }
+}
+
+/// A 429's `Retry-After` in its delta-seconds form. The HTTP-date form
+/// and anything unparsable read as absent; the caller caps the wait.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+/// The wait before the next attempt: the configured delay jittered to
+/// 80–120% of itself, raised to a `Retry-After` when the deployment
+/// asked for longer, and never past [`RETRY_AFTER_CAP`] on that account.
+/// A zero delay stays zero.
+fn retry_wait(delay: Duration, retry_after: Option<Duration>, seed: u64) -> Duration {
+    let permille = 800 + seed % 401;
+    let jittered = delay
+        .checked_mul(permille as u32)
+        .map(|d| d / 1_000)
+        .unwrap_or(delay);
+    match retry_after {
+        Some(asked) => jittered.max(asked.min(RETRY_AFTER_CAP)),
+        None => jittered,
+    }
+}
+
+/// Jitter entropy from the clock: enough to decorrelate a fleet retrying
+/// the same throttled deployment, with no dependency spent on it.
+fn jitter_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::from(d.subsec_nanos()))
+        .unwrap_or(0)
+}
+
 /// A refusal Bugzilla returned over a completed exchange: a non-2xx
 /// status, an error envelope (`{"error": true, ..}`) under any status, or
 /// a 2xx body that is not JSON. Carried inside `anyhow`; recover it with
 /// `err.downcast_ref::<BugzillaError>()`. A transport or body-read failure
-/// is never one — that stays a sanitized [`reqwest::Error`] (I12).
+/// is never one — that stays a sanitized [`reqwest::Error`], or a
+/// body-read failure carrying its seen status (I12).
 ///
 /// `Display` is `bugzilla error (HTTP {status}): {message}`. `Debug` omits
 /// the message: Bugzilla's text echoes client input and can name bugs a
@@ -1070,6 +1419,161 @@ mod tests {
         );
     }
 
+    /// Only a 429 is a transient completed exchange. A 5xx can depend on
+    /// what was asked for, so it — like every 4xx and every success — is
+    /// returned after one attempt.
+    #[test]
+    fn only_rate_limiting_is_a_transient_status() {
+        assert_eq!(
+            transient_status(StatusCode::TOO_MANY_REQUESTS),
+            Some(FailureClass::RateLimited)
+        );
+        for status in [
+            StatusCode::OK,
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::NOT_FOUND,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ] {
+            assert_eq!(transient_status(status), None, "{status} must not retry");
+        }
+    }
+
+    /// A transport failure with no final status seen retries only as a
+    /// timeout or a connect error, and a connect that times out classes
+    /// as the timeout, whose bound limits the total wait.
+    #[test]
+    fn only_timeout_and_connect_are_transient_transport_failures() {
+        assert_eq!(
+            transient_transport(true, false),
+            Some(FailureClass::Timeout)
+        );
+        assert_eq!(
+            transient_transport(false, true),
+            Some(FailureClass::Connect)
+        );
+        assert_eq!(transient_transport(true, true), Some(FailureClass::Timeout));
+        assert_eq!(transient_transport(false, false), None);
+    }
+
+    /// The attempt bounds: two for a timeout, three for the
+    /// fast-answering classes, one for everything else.
+    #[test]
+    fn transient_attempt_bounds() {
+        assert_eq!(FailureClass::Timeout.max_attempts(), 2);
+        assert_eq!(FailureClass::RateLimited.max_attempts(), 3);
+        assert_eq!(FailureClass::Connect.max_attempts(), 3);
+        for class in [
+            FailureClass::HttpClientError,
+            FailureClass::HttpServerError,
+            FailureClass::Transport,
+            FailureClass::Other,
+        ] {
+            assert_eq!(class.max_attempts(), 1, "{class:?} must not retry");
+        }
+    }
+
+    /// The wait is the configured delay jittered within 80–120%, a zero
+    /// delay stays zero, and a `Retry-After` raises the wait only up to
+    /// the cap.
+    #[test]
+    fn retry_wait_jitters_and_caps_retry_after() {
+        let base = Duration::from_millis(300);
+        for seed in [0, 1, 200, 400, 401, u64::MAX] {
+            let wait = retry_wait(base, None, seed);
+            assert!(
+                (Duration::from_millis(240)..=Duration::from_millis(360)).contains(&wait),
+                "seed {seed} jittered {base:?} to {wait:?}"
+            );
+        }
+        assert_eq!(retry_wait(Duration::ZERO, None, 7), Duration::ZERO);
+        assert_eq!(
+            retry_wait(Duration::ZERO, Some(Duration::from_secs(1)), 7),
+            Duration::from_secs(1),
+            "a deployment asking for a longer wait gets it"
+        );
+        assert_eq!(
+            retry_wait(base, Some(Duration::from_secs(60)), 7),
+            RETRY_AFTER_CAP,
+            "but never past the cap"
+        );
+        assert_eq!(
+            retry_wait(base, Some(Duration::ZERO), 0),
+            Duration::from_millis(240),
+            "a zero Retry-After does not shorten the backoff"
+        );
+    }
+
+    /// `Retry-After` reads in delta-seconds only; the date form and junk
+    /// are absent, not a wait.
+    #[test]
+    fn retry_after_reads_delta_seconds_only() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after(&headers), None);
+        headers.insert(reqwest::header::RETRY_AFTER, "3".parse().unwrap());
+        assert_eq!(retry_after(&headers), Some(Duration::from_secs(3)));
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(retry_after(&headers), None);
+    }
+
+    /// The loggable classification of a typed refusal: class by status,
+    /// status and code carried, a 2xx envelope classed `other`.
+    #[test]
+    fn failure_info_classes_a_bugzilla_refusal_by_status() {
+        for (status, body, class, code) in [
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"error": true, "code": 900, "message": "slow down"}"#,
+                FailureClass::RateLimited,
+                Some(900),
+            ),
+            (
+                StatusCode::NOT_FOUND,
+                r#"{"error": true, "code": 101, "message": "no"}"#,
+                FailureClass::HttpClientError,
+                Some(101),
+            ),
+            (
+                StatusCode::BAD_GATEWAY,
+                "<html>gateway</html>",
+                FailureClass::HttpServerError,
+                None,
+            ),
+            (
+                StatusCode::OK,
+                r#"{"error": true, "code": 102, "message": "denied"}"#,
+                FailureClass::Other,
+                Some(102),
+            ),
+        ] {
+            let err = parse_response(status, body).unwrap_err();
+            assert_eq!(
+                failure_info(&err),
+                FailureInfo {
+                    class,
+                    http_status: Some(status.as_u16()),
+                    bugzilla_code: code,
+                },
+                "{status} {body}"
+            );
+        }
+        // An error that is neither typed refusal nor transport classes as
+        // other with nothing to log beside it.
+        assert_eq!(
+            failure_info(&anyhow!("shape")),
+            FailureInfo {
+                class: FailureClass::Other,
+                http_status: None,
+                bugzilla_code: None,
+            }
+        );
+    }
+
     /// Microseconds are summed across requests and reported as whole
     /// milliseconds, so two sub-millisecond waits make one together; a `%`
     /// or `*` in the scale reports 300 or 1_300_000 for the same pair.
@@ -1083,7 +1587,7 @@ mod tests {
         assert_eq!(
             stats.status(),
             None,
-            "the last request produced no response"
+            "the last request produced no final response"
         );
         stats.record(Duration::from_micros(2_345_678), Some(404));
         assert_eq!(stats.latency_ms(), 2_346);

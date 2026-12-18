@@ -1013,7 +1013,7 @@ pub struct UpstreamInfo {
     /// that did not contact Bugzilla at all omits the whole block.
     pub requests: u32,
     /// HTTP status of the last request to complete. Absent where that
-    /// request produced no response at all — a transport failure or a
+    /// request produced no final response — a transport failure or a
     /// timeout — rather than reporting an earlier request's status as if
     /// it were the outcome.
     #[serde(skip_serializing_if = "Option::is_none")]
