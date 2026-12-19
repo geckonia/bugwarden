@@ -13,8 +13,55 @@ permissions:
   contents: read
 
 jobs:
+  check-version:
+    # The tag, the workspace manifest, and the main tip must agree
+    # exactly before anything builds: a matching-version tag on a
+    # stale commit never publishes, and a pre-release tag against
+    # a stable manifest never builds stable crates under an RC name.
+    name: check-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        uses: geckonia/shared-ci-actions/check-version@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          sha: ${{ github.sha }}
+          inherit-members: |
+            crates/bugwarden/Cargo.toml
+            crates/bugwarden-core/Cargo.toml
+      - name: Require exact tag/workspace version equality
+        # The shared check-version also accepts a pre-release tag
+        # naming the stable base version. This repo releases only
+        # when tag and workspace version are identical: crates,
+        # .deb, .rpm and tarballs must all carry the tag version,
+        # and crates-publish requires the exact tag. Manifest
+        # parsing matches the shared action (tomllib).
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          workspace="$(python3 - <<'PYEOF'
+          import tomllib
+          with open("Cargo.toml", "rb") as fh:
+              print(tomllib.load(fh)["workspace"]["package"]["version"])
+          PYEOF
+          )"
+          if [ "$workspace" != "$VERSION" ]; then
+            echo "::error::tag '$VERSION' != workspace version '$workspace' (exact equality required)"
+            exit 1
+          fi
+
   build:
     name: build (${{ matrix.triple }})
+    needs: check-version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -40,15 +87,6 @@ jobs:
       # No cargo cache here: releases are built hermetically so restored
       # build state can never influence published artifacts.
 
-      - name: Verify tag matches workspace version
-        shell: bash
-        run: |
-          pkg="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "$pkg" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag '$GITHUB_REF_NAME' != workspace version '$pkg'"
-            exit 1
-          fi
-
       - name: Install cargo-auditable
         # Pinned exactly and --locked: same hermetic rule as cargo-deb.
         # rust-audit-info extracts .dep-v0; cargo-audit is not installed
@@ -71,31 +109,41 @@ jobs:
           grep -qF '"name":"rmcp"' <<<"$info" \
             || { echo "::error::binary is missing crate rmcp in cargo-auditable data"; exit 1; }
 
-      - name: Package release artifact
+      - name: Stage tarball files
+        # release-package preserves file paths; the committed man
+        # pages and completions (kept in sync by the
+        # rust-assets-drift CI job) ship at the tarball root, so
+        # stage them there first. `cp -R` exists on both the
+        # ubuntu and macOS runners.
         shell: bash
-        run: |
-          triple="${{ matrix.triple }}"
-          dist="bugwarden-${GITHUB_REF_NAME}-${triple}"
-          mkdir "$dist"
-          cp target/release/bugwarden LICENSE README.md "$dist/"
-          mkdir "$dist/examples"
-          cp examples/policy.toml "$dist/examples/"
-          # Committed generated assets, kept in sync by the rust-assets-drift
-          # CI job (`cp -R` exists on both the ubuntu and macOS runners).
-          cp -R crates/bugwarden/man crates/bugwarden/completions "$dist/"
-          tar czf "${dist}.tar.gz" "$dist"
-          # shasum -a 256 exists on both the ubuntu and macOS runners and its
-          # output is compatible with `sha256sum -c`.
-          shasum -a 256 "${dist}.tar.gz" >"${dist}.tar.gz.sha256"
-          echo "DIST=$dist" >>"$GITHUB_ENV"
+        run: cp -R crates/bugwarden/man crates/bugwarden/completions .
+
+      - name: Package release artifact
+        id: package
+        uses: geckonia/shared-ci-actions/release-package@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
+        with:
+          name: bugwarden
+          version: ${{ needs.check-version.outputs.version }}
+          target: ${{ matrix.triple }}
+          binaries: bugwarden
+          # The build is a host build (no --target); the triple
+          # names the tarball only.
+          binary-dir: target/release
+          layout: nested
+          files: |
+            LICENSE
+            README.md
+            examples/policy.toml
+            man
+            completions
 
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: ${{ matrix.triple }}
           path: |
-            ${{ env.DIST }}.tar.gz
-            ${{ env.DIST }}.tar.gz.sha256
+            ${{ steps.package.outputs.asset }}
+            ${{ steps.package.outputs.asset }}.sha256
           if-no-files-found: error
 
   package:
@@ -105,6 +153,7 @@ jobs:
     # Sibling of `build`, not downstream of it — the two share no output, and
     # `release` waits for both.
     name: package (deb, rpm)
+    needs: check-version
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -117,15 +166,6 @@ jobs:
           # Keep in sync with rust-toolchain.toml.
           toolchain: "1.100.1"
       # No cargo cache, same hermetic-release rule as `build` above.
-
-      - name: Verify tag matches workspace version
-        shell: bash
-        run: |
-          pkg="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "$pkg" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag '$GITHUB_REF_NAME' != workspace version '$pkg'"
-            exit 1
-          fi
 
       - name: Install packaging tools
         # Pinned exactly and --locked: the packagers' own lockfiles decide
@@ -179,7 +219,7 @@ jobs:
           # pre-release to '~' itself; cargo-generate-rpm passes it through,
           # producing an illegal Version that also sorts NEWER than the final
           # release. Convert here. No-op for a plain 0.2.0 tag.
-          rpmver="$(printf '%s' "$GITHUB_REF_NAME" | tr -- - '~')"
+          rpmver="$(printf '%s' "${{ needs.check-version.outputs.version }}" | tr -- - '~')"
           # --auto-req on the CLI, not in Cargo.toml: the metadata key silently
           # ignores every value but "no"/"disabled", which would leave the
           # dependency set up to whichever find-requires the runner has.
@@ -263,7 +303,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      # required for `gh release create`
+      # required for release-publish to create the release
       contents: write
       # Attestation: `id-token` mints the OIDC token the short-lived Sigstore
       # signing certificate is issued against, `attestations` stores the signed
@@ -277,14 +317,24 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Checksum the release artifacts
+        # The exact count (two tarballs, the .deb, the .rpm) is
+        # the completeness gate: a skipped build leg never
+        # publishes a partial release. Checksums run before
+        # signing and publishing, in that order, so a failure
+        # leaves nothing published.
+        uses: geckonia/shared-ci-actions/release-checksums@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
+        with:
+          expected-count: "4"
+          extra-assets: |
+            *.deb
+            *.rpm
       - name: Sign the release artifacts
-        # Between download and `gh release create` deliberately: a failure here
-        # costs the tag and leaves nothing published, where attesting afterwards
-        # would leave a downloadable release whose provenance never arrived and
-        # whose re-run then trips over the release already existing. Signing is
-        # the only thing that makes the sibling .sha256 files worth anything --
-        # they ship in the release they describe.
-        uses: geckonia/shared-ci-actions/sign-artifacts@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
+        # Signing has no opt-out: every published file, the
+        # per-asset .sha256 files and SHA256SUMS included,
+        # carries an .asc beside it, and a missing key or
+        # passphrase fails the tag with nothing published.
+        uses: geckonia/shared-ci-actions/sign-artifacts@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
         with:
           private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
@@ -294,37 +344,25 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.sha256
-      - name: Attest the release artifacts
-        uses: geckonia/shared-ci-actions/attest-provenance@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
+            dist/SHA256SUMS
+      - name: Publish the GitHub release
+        # Attests the primary assets and creates the release with
+        # the signed set in one call; a non-stable tag publishes
+        # as a pre-release and never becomes Latest. The public
+        # key is a repository variable, not a secret: signatures
+        # verify against it before anything mutates.
+        uses: geckonia/shared-ci-actions/release-publish@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
         with:
-          # Exactly what `gh release create dist/*` uploads, less the
-          # checksums and signatures: a glob list would silently
-          # under-cover a future artifact, since the action only errors
-          # when *no* pattern matches. Multiple subjects produce one
-          # attestation naming all of them.
+          token: ${{ github.token }}
+          tag: ${{ github.ref_name }}
+          repository: ${{ github.repository }}
+          title: ${{ github.ref_name }}
           subject-path: |
-            dist/*
-            !dist/*.sha256
-            !dist/*.asc
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # No checkout in this job, so tell gh which repo to act on.
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The stable form container-manifest also keys `latest` on; any
-          # other tag is a pre-release and must not become Latest here.
-          prerelease=()
-          if [[ ! "$GITHUB_REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            prerelease=(--prerelease --latest=false)
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            "${prerelease[@]}" \
-            dist/*
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+          gpg-public-key: ${{ vars.GPG_PUBLIC_KEY }}
+          gpg-signing-fingerprint: ${{ secrets.GPG_SIGNING_FINGERPRINT }}
 
   toolchain-drift:
     # ci.yml's guard repeated here, so a tag push is prevented and
@@ -342,7 +380,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/toolchain-drift@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
+      - uses: geckonia/shared-ci-actions/toolchain-drift@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
 
   container:
     # Native runners per architecture: an emulated aws-lc-sys compile under
@@ -383,7 +421,7 @@ jobs:
           platform="${{ matrix.platform }}"
           echo "PLATFORM_PAIR=${platform//\//-}" >>"$GITHUB_ENV"
           # Tags here are the bare version, no "v" prefix (see AGENTS.md), and
-          # the `build` job already refused any tag that disagrees with the
+          # the `check-version` job already refused any tag that disagrees with the
           # workspace manifest.
           echo "VERSION=$GITHUB_REF_NAME" >>"$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
@@ -715,7 +753,7 @@ jobs:
       - name: Publish crates
         # bugwarden-core first: the binary crate resolves its dependency
         # from the index and cannot even be packaged before core is there.
-        uses: geckonia/shared-ci-actions/crates-publish@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
+        uses: geckonia/shared-ci-actions/crates-publish@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
         with:
           crates: |
             bugwarden-core
