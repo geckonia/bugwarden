@@ -59,9 +59,9 @@ use crate::audit::Verdict;
 use super::{
     access_rule, assemble_bug_info, cap_comment_text, decode_attachment_text, decoded_len,
     err_text, group_bugs, id_list_advisory, is_inline_image, is_windowable_text, note_code,
-    project_fields, read_refusal, strip_comment_count, strip_detail_fields, upstream_refusal,
-    window_list, window_text, BugWarden, CallScope, DownloadAttachmentParams, QuicksearchParams,
-    SearchRequest, SearchWindow, UpstreamReach,
+    project_fields, read_failure_text, read_refusal, strip_comment_count, strip_detail_fields,
+    upstream_refusal, window_list, window_text, BugWarden, CallScope, DownloadAttachmentParams,
+    QuicksearchParams, SearchRequest, SearchWindow, UpstreamReach,
 };
 
 /// A tool result that has passed its guard pipeline, in the order the
@@ -589,7 +589,7 @@ impl BugWarden {
             Err(e) => {
                 note_code(scope.audit(), &e);
                 tracing::warn!(id, error = ?QuotedError(&e), "bug_history: fetch failed");
-                err_text("Failed to fetch bug history")
+                err_text(read_failure_text("bug_history", &e))
             }
         }
     }
@@ -657,7 +657,7 @@ impl BugWarden {
             .fetch_scrubbed_comments(scope, id, include_private, new_since, |e| {
                 note_code(scope.audit(), e);
                 tracing::warn!(id, error = ?QuotedError(e), "bug_comments: fetch failed");
-                err_text("Failed to fetch bug comments")
+                err_text(read_failure_text("bug_comments", e))
             })
             .await
         {
@@ -774,11 +774,13 @@ impl BugWarden {
             .await
         {
             Ok(window) => window,
-            // Uniform: a failing search never says which bug or why (I2).
+            // Uniform within a failure class: a failing search never
+            // says which bug or why (I2), only whether the failure is
+            // transient and worth a later retry (#493).
             Err(e) => {
                 note_code(scope.audit(), &e);
                 tracing::warn!(error = ?QuotedError(&e), "bugs_quicksearch: upstream search failed");
-                return err_text("Search failed");
+                return err_text(read_failure_text("bugs_quicksearch", &e));
             }
         };
         let mut projected: Vec<Value> = kept

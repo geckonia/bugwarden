@@ -321,19 +321,25 @@ impl BugzillaClient {
     /// errors only when every endpoint fails.
     pub async fn server_info(&self, key: &str) -> Result<Value> {
         let mut unavailable: Vec<String> = Vec::new();
-        let version = self.info_endpoint(key, "/version", &mut unavailable).await;
-        let extensions = self
-            .info_endpoint(key, "/extensions", &mut unavailable)
+        let mut failures: Vec<FailureInfo> = Vec::new();
+        let version = self
+            .info_endpoint(key, "/version", &mut unavailable, &mut failures)
             .await;
-        let time = self.info_endpoint(key, "/time", &mut unavailable).await;
+        let extensions = self
+            .info_endpoint(key, "/extensions", &mut unavailable, &mut failures)
+            .await;
+        let time = self
+            .info_endpoint(key, "/time", &mut unavailable, &mut failures)
+            .await;
         let parameters = self
-            .info_endpoint(key, "/parameters", &mut unavailable)
+            .info_endpoint(key, "/parameters", &mut unavailable, &mut failures)
             .await;
         if version.is_none() && extensions.is_none() && time.is_none() && parameters.is_none() {
-            bail!(
-                "all bugzilla server-info endpoints failed: {}",
-                unavailable.join("; ")
-            );
+            return Err(AllEndpointsFailed {
+                markers: unavailable,
+                info: aggregate_failure(&failures),
+            }
+            .into());
         }
         let mut info = serde_json::json!({
             "url": self.base_url,
@@ -379,6 +385,7 @@ impl BugzillaClient {
         key: &str,
         path: &'static str,
         unavailable: &mut Vec<String>,
+        failures: &mut Vec<FailureInfo>,
     ) -> Option<Value> {
         match self.get_json(key, path, &[]).await {
             Ok(v) => Some(v),
@@ -400,6 +407,7 @@ impl BugzillaClient {
                     "server-info endpoint failure text"
                 );
                 unavailable.push(format!("{path}: unavailable"));
+                failures.push(info);
                 None
             }
         }
@@ -949,6 +957,53 @@ impl fmt::Debug for BodyReadError {
 
 impl std::error::Error for BodyReadError {}
 
+/// Every server-info endpoint failed. `Display` names only the fixed
+/// per-endpoint markers, never a leg's Bugzilla text; the aggregate
+/// [`FailureInfo`] is for [`failure_info`] alone, so a caller can still
+/// tell an all-transient outage (every leg 429/timeout/connect) from a
+/// refusal without any leg's message reaching it.
+struct AllEndpointsFailed {
+    markers: Vec<String>,
+    info: FailureInfo,
+}
+
+impl fmt::Display for AllEndpointsFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "all bugzilla server-info endpoints failed: {}",
+            self.markers.join("; ")
+        )
+    }
+}
+
+impl fmt::Debug for AllEndpointsFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AllEndpointsFailed")
+            .field("markers", &self.markers)
+            .field("info", &self.info)
+            .finish()
+    }
+}
+
+impl std::error::Error for AllEndpointsFailed {}
+
+/// The aggregate class of a set of leg failures: transient only when
+/// every leg is transient, else the first non-transient leg — one
+/// refused leg makes the whole call a refusal for retry purposes.
+fn aggregate_failure(failures: &[FailureInfo]) -> FailureInfo {
+    failures
+        .iter()
+        .find(|info| !info.class.is_transient())
+        .or_else(|| failures.first())
+        .copied()
+        .unwrap_or(FailureInfo {
+            class: FailureClass::Other,
+            http_status: None,
+            bugzilla_code: None,
+        })
+}
+
 /// How an upstream failure is classed for server-side logging.
 ///
 /// The first three classes are the content-independent ones a GET is
@@ -992,6 +1047,16 @@ impl FailureClass {
         }
     }
 
+    /// Whether this class is a transient upstream failure: the classes
+    /// a GET is retried on, whose occurrence does not depend on what
+    /// was asked for. A caller may surface this distinction to its own
+    /// client (a stable `transient` code) without naming content; every
+    /// other class is a final refusal for retry purposes, a 5xx
+    /// included, since it can depend on the request.
+    pub fn is_transient(&self) -> bool {
+        matches!(self, Self::RateLimited | Self::Timeout | Self::Connect)
+    }
+
     /// Attempts a GET failing in this class may make in total. A timeout
     /// attempt can wait out the whole client timeout, so it gets one
     /// retry where the fast-answering classes get two; every other class
@@ -1025,6 +1090,9 @@ pub struct FailureInfo {
 /// the timeout or connect class: those name an attempt that saw no
 /// final status, and only those retry.
 pub fn failure_info(err: &anyhow::Error) -> FailureInfo {
+    if let Some(all) = err.downcast_ref::<AllEndpointsFailed>() {
+        return all.info;
+    }
     if let Some(body) = err.downcast_ref::<BodyReadError>() {
         return FailureInfo {
             class: FailureClass::Transport,
@@ -1460,6 +1528,30 @@ mod tests {
         );
         assert_eq!(transient_transport(true, true), Some(FailureClass::Timeout));
         assert_eq!(transient_transport(false, false), None);
+    }
+
+    /// The transient classes are exactly the retried ones; a 5xx is a
+    /// final refusal for retry purposes, since it can depend on the
+    /// request.
+    #[test]
+    fn transient_classes_are_the_retried_ones() {
+        for class in [
+            FailureClass::RateLimited,
+            FailureClass::Timeout,
+            FailureClass::Connect,
+        ] {
+            assert!(class.is_transient(), "{class:?} must be transient");
+            assert!(class.max_attempts() > 1, "{class:?} must retry");
+        }
+        for class in [
+            FailureClass::HttpClientError,
+            FailureClass::HttpServerError,
+            FailureClass::Transport,
+            FailureClass::Other,
+        ] {
+            assert!(!class.is_transient(), "{class:?} must be refused");
+            assert_eq!(class.max_attempts(), 1, "{class:?} must not retry");
+        }
     }
 
     /// The attempt bounds: two for a timeout, three for the
