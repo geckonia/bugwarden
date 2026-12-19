@@ -52,7 +52,7 @@ jobs:
         with:
           # Keep in sync with rust-toolchain.toml.
           toolchain: "1.100.1"
-      - uses: geckonia/shared-ci-actions/lockfile-refresh@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+      - uses: geckonia/shared-ci-actions/lockfile-refresh@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           token: ${{ secrets.BUMP_PAT }}
           token-name: BUMP_PAT

@@ -49,7 +49,7 @@ jobs:
       - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: fmt,clippy,doc,test,doctest
           fmt-args: --check
@@ -62,7 +62,7 @@ jobs:
       - name: Rust checks (gen tool)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: clippy,doc
           clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
@@ -93,7 +93,7 @@ jobs:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust checks
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: clippy,test
 
@@ -150,14 +150,14 @@ jobs:
       - name: Rust checks (beta)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: clippy,doc,test
           clippy-args: --workspace --all-targets -- -D warnings
       - name: Rust checks (beta, gen tool)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: doc
           doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
@@ -174,7 +174,7 @@ jobs:
       - name: cargo-deny
         # deny.toml's [graph] owns feature selection (all-features
         # there), so the shared action's all-features stays false.
-        uses: geckonia/shared-ci-actions/rust-deny@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-deny@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
 
   rust-msrv:
     # Compile with the minimum supported Rust version (rust-version in
@@ -191,7 +191,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -231,11 +231,11 @@ jobs:
       # --all-targets skips bins whose required-features are off, so the
       # generator gets its own leg, same split as the rust job.
       - name: Rust checks (MSRV)
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: check
       - name: Rust checks (MSRV, gen tool)
-        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/rust-checks@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           checks: check
           check-args: -p bugwarden --features gen --all-targets --locked
@@ -265,7 +265,7 @@ jobs:
       # on a git diff or on untracked or ignored files in them, so
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
-      - uses: geckonia/shared-ci-actions/assets-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+      - uses: geckonia/shared-ci-actions/assets-drift@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           gen-bin: bugwarden-gen
           package: bugwarden
@@ -285,7 +285,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/toolchain-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+      - uses: geckonia/shared-ci-actions/toolchain-drift@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
 
   design-stamp-drift:
     # docs/DESIGN.md hard-stamps the pinned rmcp version in registry-path,
