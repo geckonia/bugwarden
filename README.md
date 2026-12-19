@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/plusky/bugwarden/main/assets/logo.svg" alt="bugwarden logo" width="180">
+  <img src="https://raw.githubusercontent.com/geckonia/bugwarden/main/assets/logo.svg" alt="bugwarden logo" width="180">
 </p>
 
 # bugwarden
 
-![Build Status](https://github.com/plusky/bugwarden/actions/workflows/ci.yml/badge.svg?branch=main)
+![Build Status](https://github.com/geckonia/bugwarden/actions/workflows/ci.yml/badge.svg?branch=main)
 [![Crates.io](https://img.shields.io/crates/v/bugwarden)](https://crates.io/crates/bugwarden)
 [![Docs](https://docs.rs/bugwarden/badge.svg)](https://docs.rs/bugwarden)
-[![License](https://img.shields.io/crates/l/bugwarden)](https://github.com/plusky/bugwarden/blob/main/LICENSE)
+[![License](https://img.shields.io/crates/l/bugwarden)](https://github.com/geckonia/bugwarden/blob/main/LICENSE)
 
 **bugwarden** is a Model Context Protocol (MCP) server, written in Rust, with
 operator-controlled security guards. It exposes a Bugzilla instance to LLM
@@ -241,7 +241,7 @@ package does not by itself activate anything.
 
 ### .deb / .rpm from the release page
 
-Every [release](https://github.com/plusky/bugwarden/releases) carries an
+Every [release](https://github.com/geckonia/bugwarden/releases) carries an
 x86_64 `.deb` and `.rpm` next to the tarballs, each with a `.sha256`:
 
 ```bash
@@ -266,7 +266,7 @@ architecture.
 ### Container image
 
 ```bash
-podman pull ghcr.io/plusky/bugwarden
+podman pull ghcr.io/geckonia/bugwarden
 ```
 
 A multi-architecture (amd64/arm64) image for HTTP-transport deployments — no
@@ -286,7 +286,7 @@ package it ships no configuration files — copy
 ### From source
 
 ```bash
-git clone https://github.com/plusky/bugwarden
+git clone https://github.com/geckonia/bugwarden
 cd bugwarden
 cargo build --release
 # binary at target/release/bugwarden
@@ -347,7 +347,7 @@ The [published image](#container) needs neither: its
 `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the environment are honored
 for outbound Bugzilla traffic. Every request to Bugzilla — authenticated
 REST calls and the unauthenticated quicksearch-syntax page alike — carries
-`User-Agent: bugwarden/<version> (+https://github.com/plusky/bugwarden)`, so
+`User-Agent: bugwarden/<version> (+https://github.com/geckonia/bugwarden)`, so
 the instance's access log names this build rather than an anonymous HTTP
 client. The header carries nothing else: no key material, no policy path,
 no host.
@@ -445,7 +445,7 @@ and the server says so loudly at startup.
 > `principal` and no `work_context`. Both slots are reserved for a validator
 > that can prove *which* caller made a call and *what work* it was authorized
 > under, which stays
-> [issue #32](https://github.com/plusky/bugwarden/issues/32)'s job.
+> [issue #32](https://github.com/geckonia/bugwarden/issues/32)'s job.
 
 #### Bugzilla credentials
 
@@ -584,7 +584,7 @@ MCP client configuration:
 
 ### Container
 
-`ghcr.io/plusky/bugwarden` runs the HTTP transport on a distroless base with
+`ghcr.io/geckonia/bugwarden` runs the HTTP transport on a distroless base with
 no shell, as `nonroot` (uid 65532), built from the [`Dockerfile`](Dockerfile)
 in this repository. It presets `MCP_TRANSPORT=http`, `MCP_HOST=0.0.0.0`,
 `MCP_PORT=8000` and `BUGWARDEN_POLICY=/etc/bugwarden/policy.toml`; everything
@@ -612,7 +612,7 @@ podman run --init --rm \
   -e BUGZILLA_SERVER=https://bugzilla.opensuse.org \
   -e BUGZILLA_API_KEY_FILE=/run/secrets/bugzilla-key \
   -p 127.0.0.1:8000:8000 \
-  ghcr.io/plusky/bugwarden
+  ghcr.io/geckonia/bugwarden
 ```
 
 `docker run` takes the same arguments. Use `BUGWARDEN_HTTP_READ_TOKEN`
