@@ -201,7 +201,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@0bd108e0a7304fb5877eb2b58d2c0a04683d8e8b  # v1.3.0
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -271,7 +271,7 @@ jobs:
       # on a git diff or on untracked or ignored files in them, so
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
-      - uses: geckonia/shared-ci-actions/assets-drift@1ae48720b9d28783d49285ae4ee4ec5fc5233a55  # v1.2.0
+      - uses: geckonia/shared-ci-actions/assets-drift@0bd108e0a7304fb5877eb2b58d2c0a04683d8e8b  # v1.3.0
         with:
           gen-bin: bugwarden-gen
           package: bugwarden
