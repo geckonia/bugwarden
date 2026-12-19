@@ -18,7 +18,9 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose, Engine as _};
-use bugwarden_core::client::{with_upstream_stats, BugzillaClient, UpstreamStats, CLASSIFY_FIELDS};
+use bugwarden_core::client::{
+    failure_info, with_upstream_stats, BugzillaClient, UpstreamStats, CLASSIFY_FIELDS,
+};
 use bugwarden_core::custom_fields::{
     candidate_ids, custom_links, CustomFieldKind, FieldTypeCache, LOOKUP_CHUNK,
 };
@@ -228,11 +230,11 @@ fn note_refused(ctx: &RequestContext<RoleServer>) {
 /// context, so the guard pipelines — which hold the scope, not the
 /// context — can note a failure the same way.
 fn note_code(cell: Option<&AuditCell>, e: &anyhow::Error) {
-    let code = e
-        .downcast_ref::<bugwarden_core::client::BugzillaError>()
-        .and_then(|bz| bz.code());
+    // Through failure_info, not the refusal type alone: the server-info
+    // aggregate carries its chosen leg's code there (#493), as a body
+    // that failed to read carries its seen status (#488).
     if let Some(cell) = cell {
-        cell.note_bugzilla_code(code);
+        cell.note_bugzilla_code(failure_info(e).bugzilla_code);
     }
 }
 
@@ -293,11 +295,51 @@ fn audit_refusal_text(tool: &str) -> Option<String> {
     Some(text)
 }
 
+/// Read tools whose upstream failure carries a stable retry code
+/// ([`read_failure_text`]): the whole call failed upstream, so the code
+/// names no bug. Tools answering a per-bug uniform denial (bug_info,
+/// download_attachment) are absent on purpose — there is no per-id
+/// transient mark (I2) — and write tools are absent because a transient
+/// write failure may still have landed.
+const CODED_READ_TOOLS: &[&str] = &[
+    "bugs_quicksearch",
+    "bug_history",
+    "bug_comments",
+    "summarize_bug",
+    "list_attachments",
+    "bugzilla_server_info",
+    "bugzilla_products",
+    "bug_fields",
+    "quicksearch_syntax",
+];
+
+/// A coded read tool's failure text: its fixed line plus a stable
+/// second line, `code: transient` when the failure class is one whose
+/// occurrence does not depend on what was asked for (429, timeout,
+/// connect — the classes a GET is retried on, #474) and `code: refused`
+/// otherwise. The client may retry only the former; neither form
+/// carries Bugzilla's text or any bug content (#493).
+fn read_failure_text(tool: &str, e: &anyhow::Error) -> String {
+    let code = if failure_info(e).class.is_transient() {
+        "transient"
+    } else {
+        "refused"
+    };
+    format!("{}\ncode: {code}", refusal_line(tool))
+}
+
 /// The uniform fail-closed refusal for `tool`. Unknown names fall back to
 /// a generic text; unreachable for routed tools (see
 /// [`audit_refusal_text`]) — the fallback exists so the map is total.
 fn audit_refusal(tool: &str) -> CallToolResult {
-    err_text(refusal_line(tool))
+    // A coded read tool's audit refusal carries `code: refused`, byte-
+    // identical to its non-transient upstream failure, so the outage is
+    // not a fingerprint against either coded form.
+    if CODED_READ_TOOLS.contains(&tool) {
+        err_text(format!("{}\ncode: refused", refusal_line(tool)))
+    } else {
+        err_text(refusal_line(tool))
+    }
 }
 
 /// [`audit_refusal_text`] made total: the generic fallback for a name
@@ -576,8 +618,9 @@ fn payload_reach(payload: &serde_json::Map<String, Value>) -> UpstreamReach {
 /// A read tool's result for an upstream failure, logged on two lines:
 /// `warn` with the status and code and no text, `debug` with Bugzilla's
 /// message. The write-side split ([`upstream_refusal`]) without the hint:
-/// the text is the tool's fixed line ([`refusal_line`]), the same for
-/// every status and code. The status and code come from
+/// the text is the tool's fixed line plus the stable retry code
+/// ([`read_failure_text`]), the same for every status and Bugzilla code
+/// within a failure class. The status and code come from
 /// `failure_info`, so a body that failed to read carries the final
 /// status it saw rather than reading as a pre-header timeout (#488);
 /// a failure that saw no final status carries neither.
@@ -593,7 +636,7 @@ fn read_refusal(tool: &'static str, e: &anyhow::Error, cell: Option<&AuditCell>)
         "{tool}: upstream request failed"
     );
     tracing::debug!(error = ?QuotedError(e), "{tool}: upstream failure text");
-    err_text(refusal_line(tool))
+    err_text(read_failure_text(tool, e))
 }
 
 /// A write tool's result for an upstream failure, logged on two lines:
@@ -5123,7 +5166,7 @@ impl BugWarden {
             // client; this names only the fixed line.
             Err(e) => {
                 note_code(audit_cell(&ctx).as_deref(), &e);
-                Ok(err_text(refusal_line("bugzilla_server_info")))
+                Ok(err_text(read_failure_text("bugzilla_server_info", &e)))
             }
         }
     }
@@ -5770,9 +5813,12 @@ impl ServerHandler for BugWarden {
                  probe with repeated calls; a single later retry is \
                  reasonable only with an independent reason to believe the \
                  bug should be accessible. Every call completes in \
-                 its one reply and there is nothing to poll: a failure reply \
-                 gives no cause by design and the same call gets the same \
-                 answer unless Bugzilla itself changed, so do not retry in a \
+                 its one reply and there is nothing to poll: a read failure \
+                 reply ending in 'code: transient' is a transient upstream \
+                 failure and the same call may be retried later; one ending \
+                 in 'code: refused', and every other failure reply, gives \
+                 no cause by design and the same call gets the same answer \
+                 unless Bugzilla itself changed, so do not retry it in a \
                  loop; a write tool's failure reply, or a call the client \
                  timed out, does not mean the write did not happen — read \
                  the bug back before re-issuing."
@@ -8281,18 +8327,24 @@ mod tests {
             })
         });
         let expected = [
-            ("list_attachments", "Failed to fetch bug attachments"),
-            ("summarize_bug", "Summarize Comments Failed"),
+            (
+                "list_attachments",
+                "Failed to fetch bug attachments\ncode: refused",
+            ),
+            ("summarize_bug", "Summarize Comments Failed\ncode: refused"),
             (
                 "bugzilla_server_info",
-                "Failed to fetch bugzilla server info",
+                "Failed to fetch bugzilla server info\ncode: refused",
             ),
             (
                 "quicksearch_syntax",
-                "Failed to fetch quicksearch documentation",
+                "Failed to fetch quicksearch documentation\ncode: refused",
             ),
-            ("bugzilla_products", "Failed to fetch products"),
-            ("bug_fields", "Failed to fetch bug fields"),
+            (
+                "bugzilla_products",
+                "Failed to fetch products\ncode: refused",
+            ),
+            ("bug_fields", "Failed to fetch bug fields\ncode: refused"),
         ];
         for (i, (want_tool, want_line)) in expected.into_iter().enumerate() {
             let (tool, text) = &texts[i];
@@ -8380,6 +8432,104 @@ mod tests {
     }
 
     #[test]
+    fn note_code_records_the_failure_info_code_and_clears() {
+        let cell = AuditCell::default();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread runtime");
+        let coded = rt.block_on(upstream_error());
+        note_code(Some(&cell), &coded);
+        assert_eq!(cell.take_bugzilla_code(), Some(32000));
+        note_code(Some(&cell), &anyhow::anyhow!("shape"));
+        assert_eq!(cell.take_bugzilla_code(), None);
+        // The server-info aggregate is not a BugzillaError: its chosen
+        // leg's code must still reach the record (#493).
+        let aggregate = rt.block_on(async {
+            let mock = MockServer::start().await;
+            for endpoint in [
+                "/rest/version",
+                "/rest/extensions",
+                "/rest/time",
+                "/rest/parameters",
+            ] {
+                Mock::given(method("GET"))
+                    .and(path(endpoint))
+                    .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                        "error": true, "code": 32000,
+                        "message": "Bug 424242 does not exist.",
+                    })))
+                    .mount(&mock)
+                    .await;
+            }
+            let bz =
+                BugzillaClient::new(&mock.uri(), false, USER_AGENT).expect("client must build");
+            bz.server_info("test-key")
+                .await
+                .expect_err("all endpoints down must be an error")
+        });
+        note_code(Some(&cell), &aggregate);
+        assert_eq!(cell.take_bugzilla_code(), Some(32000));
+    }
+
+    #[test]
+    fn coded_read_tools_are_exactly_the_whole_call_read_failures() {
+        // Membership is a decision, pinned as a set: dropping a coded
+        // tool (or coding a new one) breaks audit-gate byte-equality
+        // silently unless this list moves with it.
+        const EXPECTED: &[&str] = &[
+            "bugs_quicksearch",
+            "bug_history",
+            "bug_comments",
+            "summarize_bug",
+            "list_attachments",
+            "bugzilla_server_info",
+            "bugzilla_products",
+            "bug_fields",
+            "quicksearch_syntax",
+        ];
+        assert_eq!(CODED_READ_TOOLS, EXPECTED);
+        let routed: BTreeSet<String> = BugWarden::tool_router()
+            .list_all()
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        for tool in CODED_READ_TOOLS {
+            assert!(routed.contains(*tool), "coded list names unrouted {tool}");
+        }
+        for tool in &routed {
+            if !CODED_READ_TOOLS.contains(&tool.as_str()) {
+                assert!(
+                    !text_of(&audit_refusal(tool)).contains("code:"),
+                    "{tool} is not coded but its audit refusal carries a code"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_coded_audit_refusal_is_the_refused_failure_text() {
+        // The audit gate must not fingerprint itself against either
+        // coded form: its text is the refused form byte for byte.
+        for tool in CODED_READ_TOOLS {
+            assert_eq!(
+                text_of(&audit_refusal(tool)),
+                read_failure_text(tool, &anyhow::anyhow!("shape")),
+                "{tool}"
+            );
+            assert!(
+                text_of(&audit_refusal(tool)).ends_with("\ncode: refused"),
+                "{tool}"
+            );
+        }
+        // Write tools keep the bare line their unhinted failure answers.
+        assert_eq!(
+            text_of(&audit_refusal("add_comment")),
+            "Failed to create a comment"
+        );
+    }
+
+    #[test]
     fn a_read_refusal_is_the_fixed_line_whatever_the_error() {
         // The read-side split without the hint: a refusal carrying a
         // status and code answers byte-identically to a transport error,
@@ -8400,7 +8550,10 @@ mod tests {
             let (result, logs) =
                 crate::testlog::capture_logs(|| read_refusal("bug_fields", e, None));
             assert_eq!(result.is_error, Some(true));
-            assert_eq!(text_of(&result), "Failed to fetch bug fields");
+            assert_eq!(
+                text_of(&result),
+                "Failed to fetch bug fields\ncode: refused"
+            );
             let captured = logs.as_str();
             let warn = captured
                 .lines()
@@ -9214,14 +9367,20 @@ mod tests {
         // became the mapped refusal — the write sits on the response path.
         let discovered = call(&client, "bug_history", json!({ "id": 7 })).await;
         assert!(is_error(&discovered));
-        assert_eq!(text_of(&discovered), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&discovered),
+            "Failed to fetch bug history\ncode: refused"
+        );
         let after_discovery = mock.received_requests().await.unwrap().len();
 
         // From now on the gate closes BEFORE dispatch: no new upstream
         // request, same refusal text.
         let gated = call(&client, "bug_history", json!({ "id": 7 })).await;
         assert!(is_error(&gated));
-        assert_eq!(text_of(&gated), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&gated),
+            "Failed to fetch bug history\ncode: refused"
+        );
         assert_eq!(
             mock.received_requests().await.unwrap().len(),
             after_discovery,
@@ -9288,7 +9447,10 @@ mod tests {
         audit.sink.set_fail_writes(true);
         let discovered = call(&client, "bug_history", json!({ "id": 7 })).await;
         assert!(is_error(&discovered));
-        assert_eq!(text_of(&discovered), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&discovered),
+            "Failed to fetch bug history\ncode: refused"
+        );
         let before = mock.received_requests().await.unwrap().len();
         let unrouted = bounded(
             "the unknown call",
@@ -9309,7 +9471,10 @@ mod tests {
         // with the same zero-upstream shape.
         let gated = call(&client, "bug_history", json!({ "id": 7 })).await;
         assert!(is_error(&gated));
-        assert_eq!(text_of(&gated), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&gated),
+            "Failed to fetch bug history\ncode: refused"
+        );
         assert_eq!(
             mock.received_requests().await.unwrap().len(),
             before,
@@ -9360,10 +9525,16 @@ mod tests {
         // decided: one the guard fully allows, and one that filters.
         let clean = call(&client, "bug_history", json!({ "id": 7 })).await;
         assert!(is_error(&clean));
-        assert_eq!(text_of(&clean), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&clean),
+            "Failed to fetch bug history\ncode: refused"
+        );
         let filtered = call(&client, "bug_comments", json!({ "id": 7 })).await;
         assert!(is_error(&filtered));
-        assert_eq!(text_of(&filtered), "Failed to fetch bug comments");
+        assert_eq!(
+            text_of(&filtered),
+            "Failed to fetch bug comments\ncode: refused"
+        );
 
         // Recovery: the unaudited work shows up as the gap marker's drop
         // count — initialize, the served unguarded call, the gated write's
@@ -10009,7 +10180,10 @@ mod tests {
         let gated =
             call_with_traceparent(&client, "bug_history", json!({ "id": 7 }), TRACEPARENT).await;
         assert!(is_error(&gated));
-        assert_eq!(text_of(&gated), "Failed to fetch bug history");
+        assert_eq!(
+            text_of(&gated),
+            "Failed to fetch bug history\ncode: refused"
+        );
         assert_eq!(
             mock.received_requests().await.unwrap().len(),
             before_gated,
@@ -11739,8 +11913,16 @@ mod tests {
             "the model must be told there is nothing to poll: {instructions}"
         );
         assert!(
-            instructions.contains("do not retry in a loop"),
+            instructions.contains("do not retry it in a loop"),
             "the model must be told not to retry in a loop: {instructions}"
+        );
+        assert!(
+            instructions.contains(
+                "a read failure reply ending in 'code: transient' is a \
+                 transient upstream failure and the same call may be \
+                 retried later; one ending in 'code: refused'"
+            ),
+            "the model must be told only a transient code may retry: {instructions}"
         );
         assert!(
             instructions.contains("read the bug back before re-issuing"),

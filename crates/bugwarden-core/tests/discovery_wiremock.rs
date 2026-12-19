@@ -9,7 +9,7 @@
 //! `unavailable` marker carrying no upstream text, and that no error text
 //! contains the API key (I12).
 
-use bugwarden_core::client::BugzillaClient;
+use bugwarden_core::client::{failure_info, BugzillaClient, FailureClass};
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -334,6 +334,52 @@ async fn server_info_all_failed_error_carries_no_upstream_text() {
         assert!(
             !text.contains(needle),
             "the aggregate error leaked upstream text or the key: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn server_info_all_transient_failures_class_transient() {
+    // Every leg throttled: the aggregate classes transient so the
+    // caller can answer code: transient (#493); one refused leg among
+    // throttled ones classes refused.
+    for (statuses, want) in [
+        ([429, 429, 429, 429], FailureClass::RateLimited),
+        ([429, 500, 429, 429], FailureClass::HttpServerError),
+    ] {
+        let server = MockServer::start().await;
+        for (endpoint, status) in [
+            "/rest/version",
+            "/rest/extensions",
+            "/rest/time",
+            "/rest/parameters",
+        ]
+        .into_iter()
+        .zip(statuses)
+        {
+            Mock::given(method("GET"))
+                .and(path(endpoint))
+                .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                    "error": true, "code": 32000, "message": "Bug 424242 does not exist.",
+                })))
+                .mount(&server)
+                .await;
+        }
+        let err = client(&server)
+            .with_retry_delays([std::time::Duration::ZERO; 2])
+            .server_info(KEY)
+            .await
+            .expect_err("all endpoints down must be an error");
+        assert_eq!(failure_info(&err).class, want, "statuses {statuses:?}");
+        assert_eq!(
+            failure_info(&err).bugzilla_code,
+            Some(32000),
+            "the aggregate keeps its chosen leg's code for the audit note"
+        );
+        assert_eq!(failure_info(&err).class.is_transient(), want.is_transient());
+        assert!(
+            !format!("{err:#}").contains("424242"),
+            "the aggregate error leaked upstream text: {err:#}"
         );
     }
 }

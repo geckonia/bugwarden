@@ -2225,7 +2225,39 @@ async fn quicksearch_group_by_does_not_soften_a_failing_search() {
     )
     .await;
     assert!(is_error(&result));
-    assert_eq!(text_of(&result), "Search failed");
+    assert_eq!(text_of(&result), "Search failed\ncode: refused");
+}
+
+#[tokio::test]
+async fn quicksearch_failure_distinguishes_transient_from_refused() {
+    // #493: a throttled search (429, retried then exhausted) carries
+    // code: transient so the client may retry later; a 500 refusal
+    // carries code: refused. Neither carries Bugzilla text.
+    for (status, want) in [
+        (
+            429,
+            "Search failed
+code: transient",
+        ),
+        (
+            500,
+            "Search failed
+code: refused",
+        ),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                "error": true, "code": 32000, "message": "Bug 424242 does not exist.",
+            })))
+            .mount(&mock)
+            .await;
+        let client = client_for("", &mock).await;
+        let result = call(&client, "bugs_quicksearch", json!({ "query": "kernel" })).await;
+        assert!(is_error(&result), "status {status} must fail");
+        assert_eq!(text_of(&result), want, "status {status}");
+    }
 }
 
 // ---------- bugs_quicksearch predicate gate ----------
@@ -4498,7 +4530,7 @@ async fn bug_fields_a_dot_segment_name_fails_the_call_without_a_request() {
     assert!(is_error(&result), "{}", text_of(&result));
     assert_eq!(
         text_of(&result),
-        "Failed to fetch bug fields",
+        "Failed to fetch bug fields\ncode: refused",
         "the generic call-level failure, with no client-input echo"
     );
     assert!(
@@ -5436,7 +5468,10 @@ async fn an_unassessed_request_gets_no_hint_but_the_product_one() {
 fn assert_read_refusal(result: &CallToolResult, tool: &str, line: &str) {
     assert!(is_error(result), "{tool} must fail: {}", text_of(result));
     let text = text_of(result);
-    assert_eq!(text, line, "{tool} must answer its fixed line alone");
+    assert_eq!(
+        text, line,
+        "{tool} must answer its fixed line plus retry code"
+    );
     for needle in ["424242", "HACKED", "bugzilla error"] {
         assert!(
             !text.contains(needle),
@@ -5512,37 +5547,37 @@ async fn read_tools_answer_a_refusal_with_their_fixed_line_never_bugzillas_text(
             &client,
             "list_attachments",
             json!({ "bug_id": 7 }),
-            "Failed to fetch bug attachments",
+            "Failed to fetch bug attachments\ncode: refused",
         ),
         (
             &client,
             "summarize_bug",
             json!({ "id": 7 }),
-            "Summarize Comments Failed",
+            "Summarize Comments Failed\ncode: refused",
         ),
         (
             &client,
             "bugzilla_server_info",
             json!({}),
-            "Failed to fetch bugzilla server info",
+            "Failed to fetch bugzilla server info\ncode: refused",
         ),
         (
             &client,
             "quicksearch_syntax",
             json!({}),
-            "Failed to fetch quicksearch documentation",
+            "Failed to fetch quicksearch documentation\ncode: refused",
         ),
         (
             &discovery,
             "bugzilla_products",
             json!({}),
-            "Failed to fetch products",
+            "Failed to fetch products\ncode: refused",
         ),
         (
             &discovery,
             "bug_fields",
             json!({}),
-            "Failed to fetch bug fields",
+            "Failed to fetch bug fields\ncode: refused",
         ),
     ] {
         let result = call(client, tool, args).await;
@@ -5574,21 +5609,33 @@ async fn read_tools_refuse_their_secondary_endpoints_with_the_same_line() {
     let discovery = client_for(DISCOVERY_POLICY, &mock).await;
 
     let result = call(&discovery, "bugzilla_products", json!({})).await;
-    assert_read_refusal(&result, "bugzilla_products", "Failed to fetch products");
+    assert_read_refusal(
+        &result,
+        "bugzilla_products",
+        "Failed to fetch products\ncode: refused",
+    );
     let result = call(
         &discovery,
         "bugzilla_products",
         json!({ "products": ["TestProduct"] }),
     )
     .await;
-    assert_read_refusal(&result, "bugzilla_products", "Failed to fetch products");
+    assert_read_refusal(
+        &result,
+        "bugzilla_products",
+        "Failed to fetch products\ncode: refused",
+    );
     let result = call(
         &discovery,
         "bug_fields",
         json!({ "field_names": ["priority"] }),
     )
     .await;
-    assert_read_refusal(&result, "bug_fields", "Failed to fetch bug fields");
+    assert_read_refusal(
+        &result,
+        "bug_fields",
+        "Failed to fetch bug fields\ncode: refused",
+    );
 }
 
 #[tokio::test]
@@ -5609,7 +5656,11 @@ async fn read_tool_refusals_are_identical_across_statuses() {
             .await;
         let discovery = client_for(DISCOVERY_POLICY, &mock).await;
         let result = call(&discovery, "bug_fields", json!({})).await;
-        assert_read_refusal(&result, "bug_fields", "Failed to fetch bug fields");
+        assert_read_refusal(
+            &result,
+            "bug_fields",
+            "Failed to fetch bug fields\ncode: refused",
+        );
     }
     let mock = MockServer::start().await;
     Mock::given(method("GET"))
@@ -5619,7 +5670,11 @@ async fn read_tool_refusals_are_identical_across_statuses() {
         .await;
     let discovery = client_for(DISCOVERY_POLICY, &mock).await;
     let result = call(&discovery, "bug_fields", json!({})).await;
-    assert_read_refusal(&result, "bug_fields", "Failed to fetch bug fields");
+    assert_read_refusal(
+        &result,
+        "bug_fields",
+        "Failed to fetch bug fields\ncode: refused",
+    );
 }
 
 #[tokio::test]
@@ -5712,7 +5767,7 @@ async fn read_tool_transport_errors_answer_the_fixed_line() {
     assert_read_refusal(
         &result,
         "quicksearch_syntax",
-        "Failed to fetch quicksearch documentation",
+        "Failed to fetch quicksearch documentation\ncode: transient",
     );
     let text = serde_json::to_string(&result).unwrap();
     assert!(
