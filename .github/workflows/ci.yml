@@ -43,36 +43,30 @@ jobs:
           # PRs only read. Older generations of the same key prefix
           # are pruned weekly by cache-prune.yml.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Format
-        run: cargo fmt --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Clippy (gen tool)
-        # --all-targets skips bins whose required-features are off, so the
-        # asset generator needs its own leg to stay warning-free.
-        run: cargo clippy -p bugwarden --features gen --all-targets -- -D warnings
-      - name: Doc
-        # rustdoc warnings are not errors, so a broken link exits 0 without
-        # this. Escalated here, not in [workspace.lints], matching the clippy
-        # split; private items because most of this repo's prose is on them.
+      # rustdoc warnings are not errors, so a broken link exits 0 without
+      # RUSTDOCFLAGS. Escalated here, not in [workspace.lints]; private
+      # items because most of this repo's prose is on them.
+      - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps --document-private-items --locked
-      - name: Doc (gen tool)
-        # Same required-features gap as the clippy leg above. Neither leg
-        # reaches main.rs: default target selection skips the `bugwarden`
-        # bin because it shares the lib's name, and --bins would collide on
-        # the lib's doc output path. main.rs stays human-reviewed.
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: fmt,clippy,doc,test,doctest
+          fmt-args: --check
+          clippy-args: --workspace --all-targets -- -D warnings
+      # --all-targets skips bins whose required-features are off, so the
+      # asset generator needs its own clippy/doc legs. Neither doc leg
+      # reaches main.rs: default target selection skips the `bugwarden`
+      # bin because it shares the lib's name, and --bins would collide on
+      # the lib's doc output path. main.rs stays human-reviewed.
+      - name: Rust checks (gen tool)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc -p bugwarden --features gen --no-deps --document-private-items --locked
-      - name: Test
-        run: cargo test --workspace --all-targets --locked
-      - name: Doctest
-        # --all-targets never runs doctests, and zero exist today (the one
-        # fence is toml), so this gates the first future Rust example. Keeps
-        # RUSTDOCFLAGS per-step: job-level would leak into this collection.
-        run: cargo test --workspace --doc --locked
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: clippy,doc
+          clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
+          doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
   rust-macos:
     # Portability check on macOS (Apple Silicon, aarch64-apple-darwin): build
@@ -98,10 +92,10 @@ jobs:
         with:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test
-        run: cargo test --workspace --all-targets --locked
+      - name: Rust checks
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: clippy,test
 
   rust-beta:
     # Early warning on the upcoming compiler: never blocks, but surfaces
@@ -150,23 +144,23 @@ jobs:
               exit 1
               ;;
           esac
-      - name: Clippy (beta)
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Doc (beta)
-        # The rustdoc gate is -D warnings so it picks up future
-        # warn-by-default rustdoc lints by itself; without a leg here the
-        # first one to land fires in the required `rust` job instead.
-        # Per-step env, like that job: job-level would leak into a doctest
-        # collection.
+      # The rustdoc gate is -D warnings so it picks up future
+      # warn-by-default rustdoc lints by itself; without a leg here the
+      # first one to land fires in the required `rust` job instead.
+      - name: Rust checks (beta)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps --document-private-items --locked
-      - name: Doc (beta, gen tool)
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: clippy,doc,test
+          clippy-args: --workspace --all-targets -- -D warnings
+      - name: Rust checks (beta, gen tool)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc -p bugwarden --features gen --no-deps --document-private-items --locked
-      - name: Test (beta)
-        run: cargo test --workspace --all-targets --locked
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: doc
+          doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
   rust-deny:
     # Dependency policy for the Rust workspace. Config: deny.toml
@@ -178,13 +172,9 @@ jobs:
         with:
           persist-credentials: false
       - name: cargo-deny
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa  # v2.1.5
-        with:
-          manifest-path: Cargo.toml
-          command: check
-          # Empty arguments: the action defaults to --all-features;
-          # deny.toml's [graph] owns feature selection instead.
-          arguments: ""
+        # deny.toml's [graph] owns feature selection (all-features
+        # there), so the shared action's all-features stays false.
+        uses: geckonia/shared-ci-actions/rust-deny@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
 
   rust-msrv:
     # Compile with the minimum supported Rust version (rust-version in
@@ -201,7 +191,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@0bd108e0a7304fb5877eb2b58d2c0a04683d8e8b  # v1.3.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -235,16 +225,20 @@ jobs:
               exit 1
               ;;
           esac
-      - name: Check (MSRV)
-        # --all-targets, not a build: an MSRV break in test code or a
-        # dev-dependency otherwise passes here and only bites a contributor
-        # on the MSRV when they run AGENTS.md's verification block.
-        run: cargo check --workspace --all-targets --locked
-      - name: Check (MSRV, gen tool)
-        # --all-targets skips bins whose required-features are off, and that
-        # block compiles the generator too; same split as the rust job's
-        # clippy/doc legs.
-        run: cargo check -p bugwarden --features gen --all-targets --locked
+      # --all-targets, not a build: an MSRV break in test code or a
+      # dev-dependency otherwise passes here and only bites a contributor
+      # on the MSRV when they run AGENTS.md's verification block.
+      # --all-targets skips bins whose required-features are off, so the
+      # generator gets its own leg, same split as the rust job.
+      - name: Rust checks (MSRV)
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: check
+      - name: Rust checks (MSRV, gen tool)
+        uses: geckonia/shared-ci-actions/rust-checks@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          checks: check
+          check-args: -p bugwarden --features gen --all-targets --locked
 
   rust-assets-drift:
     # Regenerate the committed man page + shell completions from the clap CLI
@@ -271,7 +265,7 @@ jobs:
       # on a git diff or on untracked or ignored files in them, so
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
-      - uses: geckonia/shared-ci-actions/assets-drift@0bd108e0a7304fb5877eb2b58d2c0a04683d8e8b  # v1.3.0
+      - uses: geckonia/shared-ci-actions/assets-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
         with:
           gen-bin: bugwarden-gen
           package: bugwarden
@@ -291,29 +285,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare Dockerfile rust tags with rust-toolchain.toml channel
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Any rust stage a per-line pattern can catch: indented, lowercase,
-          # --flag=value, registry-qualified, any tag, a bare digest, or none
-          # (`T` drops non-matches; an untagged stage is the rust:latest it
-          # really is). ARG indirection and continuations stay out of reach.
-          tags="$(sed -nE 's/^[[:space:]]*FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*([^[:space:]]*\/)?rust([:@]([^[:space:]]+))?([[:space:]].*)?$/\4/I; T; s/^$/latest/; p' Dockerfile)"
-          channel="$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)"
-          if [ -z "$tags" ] || [ -z "$channel" ]; then
-            echo "::error::cannot read the Rust version: Dockerfile FROM tags '$tags', rust-toolchain.toml channel '$channel'"
-            exit 1
-          fi
-          # Check every stage found above, so a second one cannot drift past.
-          while IFS= read -r tag; do
-            tag="${tag%%@*}"  # the digest pins the image, not the toolchain
-            if [ "${tag%%-*}" != "$channel" ]; then
-              echo "::error::toolchain drift: Dockerfile builds on rust:$tag but rust-toolchain.toml pins channel $channel -- bump both together"
-              exit 1
-            fi
-          done <<< "$tags"
-          echo "in sync: Dockerfile rust:$channel == rust-toolchain.toml channel $channel"
+      - uses: geckonia/shared-ci-actions/toolchain-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
 
   design-stamp-drift:
     # docs/DESIGN.md hard-stamps the pinned rmcp version in registry-path,

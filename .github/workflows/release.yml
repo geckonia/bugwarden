@@ -277,22 +277,35 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Attest the release artifacts
+      - name: Sign the release artifacts
         # Between download and `gh release create` deliberately: a failure here
         # costs the tag and leaves nothing published, where attesting afterwards
         # would leave a downloadable release whose provenance never arrived and
         # whose re-run then trips over the release already existing. Signing is
         # the only thing that makes the sibling .sha256 files worth anything --
         # they ship in the release they describe.
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        uses: geckonia/shared-ci-actions/sign-artifacts@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
         with:
-          # Exactly what `gh release create dist/*` uploads, less the checksums:
-          # a glob list would silently under-cover a future artifact, since the
-          # action only errors when *no* pattern matches. Multiple subjects
-          # produce one attestation naming all of them.
+          private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+          fingerprint: ${{ secrets.GPG_SIGNING_FINGERPRINT }}
+          files: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.sha256
+      - name: Attest the release artifacts
+        uses: geckonia/shared-ci-actions/attest-provenance@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          # Exactly what `gh release create dist/*` uploads, less the
+          # checksums and signatures: a glob list would silently
+          # under-cover a future artifact, since the action only errors
+          # when *no* pattern matches. Multiple subjects produce one
+          # attestation naming all of them.
           subject-path: |
             dist/*
             !dist/*.sha256
+            !dist/*.asc
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -314,7 +327,7 @@ jobs:
             dist/*
 
   toolchain-drift:
-    # ci.yml's guard, script copied verbatim, so a tag push is prevented and
+    # ci.yml's guard repeated here, so a tag push is prevented and
     # not merely reported. It gates `container` and through it
     # `container-manifest` alone: the image is the sole artifact the
     # Dockerfile toolchain reaches (build, package and publish compile under
@@ -329,29 +342,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare Dockerfile rust tags with rust-toolchain.toml channel
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Any rust stage a per-line pattern can catch: indented, lowercase,
-          # --flag=value, registry-qualified, any tag, a bare digest, or none
-          # (`T` drops non-matches; an untagged stage is the rust:latest it
-          # really is). ARG indirection and continuations stay out of reach.
-          tags="$(sed -nE 's/^[[:space:]]*FROM[[:space:]]+(--[^[:space:]]+[[:space:]]+)*([^[:space:]]*\/)?rust([:@]([^[:space:]]+))?([[:space:]].*)?$/\4/I; T; s/^$/latest/; p' Dockerfile)"
-          channel="$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)"
-          if [ -z "$tags" ] || [ -z "$channel" ]; then
-            echo "::error::cannot read the Rust version: Dockerfile FROM tags '$tags', rust-toolchain.toml channel '$channel'"
-            exit 1
-          fi
-          # Check every stage found above, so a second one cannot drift past.
-          while IFS= read -r tag; do
-            tag="${tag%%@*}"  # the digest pins the image, not the toolchain
-            if [ "${tag%%-*}" != "$channel" ]; then
-              echo "::error::toolchain drift: Dockerfile builds on rust:$tag but rust-toolchain.toml pins channel $channel -- bump both together"
-              exit 1
-            fi
-          done <<< "$tags"
-          echo "in sync: Dockerfile rust:$channel == rust-toolchain.toml channel $channel"
+      - uses: geckonia/shared-ci-actions/toolchain-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
 
   container:
     # Native runners per architecture: an emulated aws-lc-sys compile under
@@ -722,20 +713,12 @@ jobs:
         id: auth
 
       - name: Publish crates
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$GITHUB_REF_NAME"
-          # bugwarden-core first: the binary crate resolves its dependency
-          # from the index and cannot even be packaged before core is there.
-          for crate in bugwarden-core bugwarden; do
-            # Re-running a release must not fail on a version already up.
-            if curl -sSf -H 'User-Agent: bugwarden-release' \
-                 "https://crates.io/api/v1/crates/${crate}/${version}" >/dev/null 2>&1; then
-              echo "::notice::${crate} ${version} is already published, skipping"
-              continue
-            fi
-            cargo publish --locked -p "$crate"
-          done
+        # bugwarden-core first: the binary crate resolves its dependency
+        # from the index and cannot even be packaged before core is there.
+        uses: geckonia/shared-ci-actions/crates-publish@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          crates: |
+            bugwarden-core
+            bugwarden
+          version: ${{ github.ref_name }}
+          token: ${{ steps.auth.outputs.token }}
