@@ -838,7 +838,12 @@ impl BugzillaError {
 /// Transport with the status it saw, never as the retried timeout/connect
 /// classes. Warn lines on the silent-denial paths (assess aggregate,
 /// disclosable, bug_info body fetch) carry these fields and keep the text
-/// at debug, quoted.
+/// at debug, quoted. Every other warn line that carries an upstream
+/// status and code — the server-info legs, the custom field type
+/// lookup, the read and write refusal splits — reads them through
+/// `failure_info` too, never from the refusal type alone, so a
+/// body-read failure's seen status reaches those warns as well
+/// (issue #488).
 pub enum FailureClass { RateLimited, Timeout, Connect, HttpClientError, HttpServerError, Transport, Other }
 pub struct FailureInfo { pub class: FailureClass, pub http_status: Option<u16>, pub bugzilla_code: Option<i64> }
 pub fn failure_info(err: &anyhow::Error) -> FailureInfo;
