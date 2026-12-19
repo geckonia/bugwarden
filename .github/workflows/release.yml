@@ -284,7 +284,7 @@ jobs:
         # whose re-run then trips over the release already existing. Signing is
         # the only thing that makes the sibling .sha256 files worth anything --
         # they ship in the release they describe.
-        uses: geckonia/shared-ci-actions/sign-artifacts@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/sign-artifacts@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
@@ -295,7 +295,7 @@ jobs:
             dist/*.rpm
             dist/*.sha256
       - name: Attest the release artifacts
-        uses: geckonia/shared-ci-actions/attest-provenance@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/attest-provenance@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           # Exactly what `gh release create dist/*` uploads, less the
           # checksums and signatures: a glob list would silently
@@ -342,7 +342,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/toolchain-drift@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+      - uses: geckonia/shared-ci-actions/toolchain-drift@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
 
   container:
     # Native runners per architecture: an emulated aws-lc-sys compile under
@@ -715,7 +715,7 @@ jobs:
       - name: Publish crates
         # bugwarden-core first: the binary crate resolves its dependency
         # from the index and cannot even be packaged before core is there.
-        uses: geckonia/shared-ci-actions/crates-publish@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        uses: geckonia/shared-ci-actions/crates-publish@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
         with:
           crates: |
             bugwarden-core
