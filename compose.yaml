@@ -4,7 +4,7 @@
 # error (podman refuses the mount outright).
 services:
   bugwarden:
-    image: ghcr.io/plusky/bugwarden:latest
+    image: ghcr.io/geckonia/bugwarden:latest
     # build: .
     ports:
       # Loopback only: the bearer token authenticates callers, it does not

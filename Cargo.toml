@@ -11,7 +11,7 @@ version = "0.9.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Martin Pluskal <martin@pluskal.org>"]
-repository = "https://github.com/plusky/bugwarden"
+repository = "https://github.com/geckonia/bugwarden"
 rust-version = "1.88"
 
 [workspace.lints.rust]

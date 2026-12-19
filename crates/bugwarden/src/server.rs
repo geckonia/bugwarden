@@ -11578,7 +11578,7 @@ mod tests {
         assert_eq!(
             agent,
             format!(
-                "bugwarden/{} (+https://github.com/plusky/bugwarden)",
+                "bugwarden/{} (+https://github.com/geckonia/bugwarden)",
                 env!("CARGO_PKG_VERSION")
             ),
             "Bugzilla's operator must be able to tell what reached them"

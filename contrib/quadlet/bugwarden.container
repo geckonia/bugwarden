@@ -29,7 +29,7 @@ Description=bugwarden MCP server for Bugzilla
 [Container]
 # Pulled on the first start only. To update, `podman pull` it and restart
 # the service.
-Image=ghcr.io/plusky/bugwarden:latest
+Image=ghcr.io/geckonia/bugwarden:latest
 ContainerName=bugwarden
 Environment=BUGZILLA_SERVER=https://bugzilla.example.org
 # Environment=MCP_READ_ONLY=true

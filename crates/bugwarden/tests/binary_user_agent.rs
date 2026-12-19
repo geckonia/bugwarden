@@ -55,7 +55,7 @@ fn the_scrub_list_covers_every_environment_fallback() {
 /// moves every release.
 fn expected_agent() -> String {
     format!(
-        "bugwarden/{} (+https://github.com/plusky/bugwarden)",
+        "bugwarden/{} (+https://github.com/geckonia/bugwarden)",
         env!("CARGO_PKG_VERSION")
     )
 }

@@ -217,19 +217,19 @@ A release is one push of an annotated tag; nothing is released by hand.
   the tag rather than leave a published release nobody can verify. Subjects
   are `dist/*` less the `.sha256` files, so a new artifact is covered
   without editing the step. Verify with `gh attestation verify <file>
-  --repo plusky/bugwarden`. crates.io gets its own provenance from Trusted
+  --repo geckonia/bugwarden`. crates.io gets its own provenance from Trusted
   Publishing. Each architecture's container digest is attested in the
   `container` job after push-by-digest and before smoke, so a provenance
   failure cannot publish `:$VERSION` / `:latest`; verify with
-   `gh attestation verify oci://ghcr.io/plusky/bugwarden@<digest>
-   --repo plusky/bugwarden`. The platform image child is attested alongside
+   `gh attestation verify oci://ghcr.io/geckonia/bugwarden@<digest>
+   --repo geckonia/bugwarden`. The platform image child is attested alongside
    it and verified digest-pinned before smoke, so a single-platform pull
    verifies, and the `imagetools create` result digest is attested in
    `container-manifest` (inspect cross-checks the tag still points at it),
-   with the job verifying `oci://ghcr.io/plusky/bugwarden@<digest>` before
+   with the job verifying `oci://ghcr.io/geckonia/bugwarden@<digest>` before
    finishing; tag-based lookups are informational only.
 - The same tag also ships the multi-arch container image
-  `ghcr.io/plusky/bugwarden` (jobs `container`, `container-manifest`).
+  `ghcr.io/geckonia/bugwarden` (jobs `container`, `container-manifest`).
   `container` runs `scripts/container-smoke.sh` — ci.yml's own assertions —
   against the digest each architecture just pushed, so a misbehaving image
   fails its leg and `container-manifest` publishes no tag naming it; the
