@@ -383,11 +383,15 @@ impl BugzillaClient {
         match self.get_json(key, path, &[]).await {
             Ok(v) => Some(v),
             Err(e) => {
-                let bz = e.downcast_ref::<BugzillaError>();
+                // failure_info, not the refusal type alone: a body
+                // that failed to read saw a final status, and the warn
+                // carries it rather than reading as a pre-header
+                // timeout (#488).
+                let info = failure_info(&e);
                 tracing::warn!(
                     path,
-                    http_status = bz.map(BugzillaError::http_status),
-                    bugzilla_code = bz.and_then(BugzillaError::code),
+                    http_status = info.http_status,
+                    bugzilla_code = info.bugzilla_code,
                     "server-info endpoint failed"
                 );
                 tracing::debug!(

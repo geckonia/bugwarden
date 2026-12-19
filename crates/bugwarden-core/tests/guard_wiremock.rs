@@ -12,6 +12,7 @@ use bugwarden_core::client::{
     failure_info, with_upstream_stats, BugzillaClient, BugzillaError, FailureClass, FailureInfo,
     UpstreamStats,
 };
+use bugwarden_core::custom_fields::{CustomFieldKind, FieldTypeCache};
 use bugwarden_core::guard::{Guard, SearchRequest};
 use bugwarden_core::policy::{Access, Capability, Policy};
 use serde_json::{json, Value};
@@ -582,41 +583,9 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
     // attempt that saw no final status and may have been retried
     // (#474). The aggregate warn is where an operator reads the
     // difference, so its fields are pinned with the error's.
-    use std::io::{Read as _, Write as _};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::Ordering;
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the stall server");
-    let addr = listener.local_addr().expect("stall server address");
-    let accepts = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&accepts);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            counted.fetch_add(1, Ordering::SeqCst);
-            // One thread per connection: the stall below must not queue
-            // the next attempt behind it, or that attempt would time
-            // out before its response line instead of during its body.
-            std::thread::spawn(move || {
-                // Consume the request headers before answering, so the
-                // response is not lost to a reset.
-                let mut request = Vec::new();
-                let mut chunk = [0_u8; 1024];
-                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match stream.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => request.extend_from_slice(&chunk[..n]),
-                    }
-                }
-                let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
-                      content-length: 64\r\n\r\n{\"bugs\": [",
-                );
-                let _ = stream.flush();
-                // Hold the body open past the client's 200 ms timeout.
-                std::thread::sleep(std::time::Duration::from_secs(2));
-            });
-        }
-    });
+    let (addr, accepts) = stall_server();
 
     let bz = BugzillaClient::new(&format!("http://{addr}"), false, TEST_USER_AGENT)
         .expect("client must build")
@@ -636,6 +605,10 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
     assert!(
         !format!("{err:#} {err:?}").contains(KEY),
         "the body-read error must not carry the key (I12)"
+    );
+    assert!(
+        !format!("{err:#} {err:?}").contains(STALL_MARKER),
+        "the body-read error must not carry response text (I12)"
     );
     assert_eq!(accepts.load(Ordering::SeqCst), 1, "one attempt");
 
@@ -668,6 +641,127 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
         assert!(warn.contains(field), "warn must carry {field}: {warn}");
     }
     assert!(!warn.contains(KEY), "warn must not carry the key: {warn}");
+    assert!(
+        !warn.contains(STALL_MARKER),
+        "warn must not carry response text: {warn}"
+    );
+}
+
+/// Distinctive response-body text a stalled body carries, so a leak of
+/// response text into an error or a warn line is unmistakable (I12).
+const STALL_MARKER: &str = "STALLBODYMARKER";
+
+/// A server that answers every request with a 200 response line and a
+/// body fragment naming [`STALL_MARKER`], then holds the body open past
+/// the client's timeout. Returns its address and a count of accepted
+/// connections, so a test can pin the attempt count.
+fn stall_server() -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{Read as _, Write as _};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the stall server");
+    let addr = listener.local_addr().expect("stall server address");
+    let accepts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&accepts);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            counted.fetch_add(1, Ordering::SeqCst);
+            // One thread per connection: the stall below must not queue
+            // the next attempt behind it, or that attempt would time
+            // out before its response line instead of during its body.
+            std::thread::spawn(move || {
+                // Consume the request headers before answering, so the
+                // response is not lost to a reset.
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                         content-length: 256\r\n\r\n\
+                         {{\"bugs\": [{{\"summary\": \"{STALL_MARKER}\"}}"
+                    )
+                    .as_bytes(),
+                );
+                let _ = stream.flush();
+                // Hold the body open past the client's 200 ms timeout.
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            });
+        }
+    });
+    (addr, accepts)
+}
+
+#[tokio::test]
+async fn a_body_read_timeout_keeps_the_seen_status_in_status_warns() {
+    // The server-info legs and the custom field type lookup warn with
+    // the HTTP status and Bugzilla code only. A body that stalls after
+    // a 200 response line is not a Bugzilla refusal, so a warn built
+    // from the refusal type alone would log no status and read like a
+    // pre-header timeout; the seen status must reach both warns, with
+    // no response text beside it (#488).
+    use std::sync::atomic::Ordering;
+
+    let (addr, accepts) = stall_server();
+    let bz = BugzillaClient::new(&format!("http://{addr}"), false, TEST_USER_AGENT)
+        .expect("client must build")
+        .with_retry_delays([std::time::Duration::ZERO; 2])
+        .with_request_timeout(std::time::Duration::from_millis(200));
+
+    let mut info_failed = false;
+    let mut kinds = None;
+    let logged = messages_logged_by(async {
+        info_failed = bz.server_info(KEY).await.is_err();
+        let cache = FieldTypeCache::default();
+        let names: std::collections::BTreeSet<String> =
+            ["cf_fixed_in".to_string()].into_iter().collect();
+        kinds = Some(cache.kinds(&bz, KEY, &names).await);
+    })
+    .await;
+    assert!(info_failed, "every server-info leg stalled, so it fails");
+    assert_eq!(
+        kinds.expect("the lookup ran")["cf_fixed_in"],
+        CustomFieldKind::Unknown,
+        "a stalled lookup settles nothing"
+    );
+    assert_eq!(
+        accepts.load(Ordering::SeqCst),
+        5,
+        "four server-info legs and one lookup, one attempt each"
+    );
+    let leg_warns: Vec<&String> = logged
+        .iter()
+        .filter(|line| line.contains("server-info endpoint failed"))
+        .collect();
+    assert_eq!(leg_warns.len(), 4, "one warn per leg: {logged:?}");
+    for warn in leg_warns {
+        assert!(
+            warn.contains("http_status=200"),
+            "the leg warn keeps the seen status: {warn}"
+        );
+        assert!(
+            !warn.contains(STALL_MARKER) && !warn.contains(KEY),
+            "the leg warn carries no response text or key: {warn}"
+        );
+    }
+    let lookup_warn = logged
+        .iter()
+        .find(|line| line.contains("custom field type lookup failed"))
+        .unwrap_or_else(|| panic!("the lookup warn must be logged: {logged:?}"));
+    assert!(
+        lookup_warn.contains("http_status=200"),
+        "the lookup warn keeps the seen status: {lookup_warn}"
+    );
+    assert!(
+        !lookup_warn.contains(STALL_MARKER) && !lookup_warn.contains(KEY),
+        "the lookup warn carries no response text or key: {lookup_warn}"
+    );
 }
 
 #[tokio::test]

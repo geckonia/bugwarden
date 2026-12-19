@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
 
-use crate::client::{BugzillaClient, BugzillaError};
+use crate::client::{failure_info, BugzillaClient};
 use crate::quoted::QuotedError;
 
 /// Bugzilla's `FIELD_TYPE_BUG_ID`.
@@ -203,10 +203,13 @@ impl FieldTypeCache {
                 Err(e) => {
                     // A 404/51 message echoes a name the client chose, so the
                     // warn line carries status and code only; debug has the text.
-                    let refusal = e.downcast_ref::<BugzillaError>();
+                    // failure_info, not the refusal type alone: a body
+                    // that failed to read saw a final status, and the
+                    // warn carries it (#488).
+                    let info = failure_info(&e);
                     tracing::warn!(
-                        http_status = refusal.map(BugzillaError::http_status),
-                        bugzilla_code = refusal.and_then(BugzillaError::code),
+                        http_status = info.http_status,
+                        bugzilla_code = info.bugzilla_code,
                         names = chunk.len(),
                         "custom field type lookup failed; treating those fields as possible bug links"
                     );

@@ -577,15 +577,18 @@ fn payload_reach(payload: &serde_json::Map<String, Value>) -> UpstreamReach {
 /// `warn` with the status and code and no text, `debug` with Bugzilla's
 /// message. The write-side split ([`upstream_refusal`]) without the hint:
 /// the text is the tool's fixed line ([`refusal_line`]), the same for
-/// every status and code. A transport error has neither status nor code.
+/// every status and code. The status and code come from
+/// `failure_info`, so a body that failed to read carries the final
+/// status it saw rather than reading as a pre-header timeout (#488);
+/// a failure that saw no final status carries neither.
 fn read_refusal(tool: &'static str, e: &anyhow::Error, cell: Option<&AuditCell>) -> CallToolResult {
-    let bz = e.downcast_ref::<bugwarden_core::client::BugzillaError>();
-    let code = bz.and_then(|bz| bz.code());
+    let info = bugwarden_core::client::failure_info(e);
+    let code = info.bugzilla_code;
     if let Some(cell) = cell {
         cell.note_bugzilla_code(code);
     }
     tracing::warn!(
-        http_status = bz.map(|bz| bz.http_status()),
+        http_status = info.http_status,
         bugzilla_code = code,
         "{tool}: upstream request failed"
     );
@@ -596,7 +599,10 @@ fn read_refusal(tool: &'static str, e: &anyhow::Error, cell: Option<&AuditCell>)
 /// A write tool's result for an upstream failure, logged on two lines:
 /// `warn` with the status and code and no text, `debug` with Bugzilla's
 /// message, which can echo the content the tool-entry trace keeps out of
-/// the log. A transport error has neither status nor code.
+/// the log. The status and code come from `failure_info`, so a body
+/// that failed to read carries the final status it saw rather than
+/// reading as a pre-header timeout (#488); a failure that saw no final
+/// status carries neither.
 fn upstream_refusal(
     tool: &'static str,
     bug_id: u64,
@@ -604,14 +610,14 @@ fn upstream_refusal(
     e: &anyhow::Error,
     cell: Option<&AuditCell>,
 ) -> CallToolResult {
-    let bz = e.downcast_ref::<bugwarden_core::client::BugzillaError>();
-    let code = bz.and_then(|bz| bz.code());
+    let info = bugwarden_core::client::failure_info(e);
+    let code = info.bugzilla_code;
     if let Some(cell) = cell {
         cell.note_bugzilla_code(code);
     }
     tracing::warn!(
         bug_id,
-        http_status = bz.map(|bz| bz.http_status()),
+        http_status = info.http_status,
         bugzilla_code = code,
         "{tool}: upstream refused"
     );
@@ -8426,6 +8432,77 @@ mod tests {
                 .any(|line| line.contains("upstream failure text") && line.contains("424242")),
             "the coded refusal's text reaches the debug line: {captured}"
         );
+    }
+
+    #[test]
+    fn a_body_read_timeout_keeps_the_seen_status_in_refusal_warns() {
+        // A body that stalls after a 200 response line is not a
+        // Bugzilla refusal, so a warn built from the refusal type alone
+        // would log no status and read like a pre-header timeout. Both
+        // refusal splits must carry the seen status, with no response
+        // text on the warn line (#488).
+        use std::io::{Read as _, Write as _};
+
+        const MARKER: &str = "STALLBODYMARKER";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the stall server");
+        let addr = listener.local_addr().expect("stall server address");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                std::thread::spawn(move || {
+                    let mut request = Vec::new();
+                    let mut chunk = [0_u8; 1024];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => request.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let _ = stream.write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                             content-length: 256\r\n\r\n\
+                             {{\"version\": \"{MARKER}\""
+                        )
+                        .as_bytes(),
+                    );
+                    let _ = stream.flush();
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                });
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread runtime");
+        let err = rt.block_on(async {
+            let bz = BugzillaClient::new(&format!("http://{addr}"), false, USER_AGENT)
+                .expect("client must build")
+                .with_retry_delays([std::time::Duration::ZERO; 2])
+                .with_request_timeout(std::time::Duration::from_millis(200));
+            bz.version("test-key")
+                .await
+                .expect_err("a stalled body must fail")
+        });
+        let (_, logs) = crate::testlog::capture_logs(|| {
+            let _ = read_refusal("bug_fields", &err, None);
+            let _ = upstream_refusal("add_comment", 7, UpstreamReach::Assessed, &err, None);
+        });
+        let captured = logs.as_str();
+        for line_name in ["upstream request failed", "upstream refused"] {
+            let warn = captured
+                .lines()
+                .find(|line| line.contains(line_name) && line.contains("WARN"))
+                .unwrap_or_else(|| panic!("the {line_name} warn must be logged: {captured}"));
+            assert!(
+                warn.contains("http_status=200"),
+                "the {line_name} warn keeps the seen status: {warn}"
+            );
+            assert!(
+                !warn.contains(MARKER),
+                "the {line_name} warn carries no response text: {warn}"
+            );
+        }
     }
 
     #[test]
