@@ -53,7 +53,7 @@ jobs:
     # floor in .cargo/mutants.toml (ceil(largest harness / 4) x 30s). Unsharded
     # the scope below does not fit GitHub's 360-minute ceiling, so the shards
     # are load-bearing rather than a convenience. Live per-file counts are the
-    # Mutate step's summary, not this comment.
+    # shared mutants action's step summary, not this comment.
     timeout-minutes: 240
     strategy:
       # A survivor in one shard must not cancel the rest: the run's value is
@@ -66,31 +66,6 @@ jobs:
         # on a 4-core runner each shard stays near two hours, inside the
         # timeout below even with a timeout-floor mutant or two per shard.
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    env:
-      # Scope lives here, not in .cargo/mutants.toml, because it is a CI budget
-      # decision and not a property of the tree: a hand-run must stay free to
-      # point anywhere. The workspace holds ~1700 mutants (1683 unfiltered
-      # at last --list) and server.rs alone 685; guard.rs is where the
-      # DESIGN.md invariants live, and main.rs is
-      # the startup wiring (the I9 --read-only tightening, the audit sink
-      # selection) that only a spawned process executes, so nearly nothing
-      # there is reached in process -- `serve_loop_failure` is the
-      # exception and its own unit tests kill both of its mutants.
-      # main.rs's five survivors came out of a hand run (#269);
-      # this job saw none of them while its scope was guard.rs alone.
-      # server.rs joined once the triage campaign had closed every one of
-      # its survivors, audit.rs (155) once its own triage landed, and the
-      # rest below once the 2026-10-11 campaign closed them. Space-separated,
-      # one --file each below. Grow this by adding shards, not by dropping
-      # the filter. Live counts: the Mutate summary.
-      # Per-file exclusion notes for the widened scope: otel.rs carries
-      # the tier/variant/tag exclusions, policy.rs the glob-advance one,
-      # client.rs none; the eight small files carry two
-      # documented-not-tested exclusions (config port >=, custom comma
-      # collapse). Hand-reproduced cursor hangs (server, policy, guard,
-      # stdio) are excluded like otel's, so a verdict already in hand does
-      # not pay the floor weekly.
-      MUTANTS_SCOPE: crates/bugwarden-core/src/guard.rs crates/bugwarden/src/main.rs crates/bugwarden/src/server.rs crates/bugwarden/src/server/vetted.rs crates/bugwarden/src/audit.rs crates/bugwarden/src/otel.rs crates/bugwarden-core/src/client.rs crates/bugwarden-core/src/policy.rs crates/bugwarden-core/src/custom_fields.rs crates/bugwarden/src/config.rs crates/bugwarden/src/http_auth.rs crates/bugwarden/src/stdio.rs crates/bugwarden/src/tracing_fields.rs crates/bugwarden/src/http_session.rs crates/bugwarden/src/panic_hook.rs crates/bugwarden-core/src/quoted.rs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -100,107 +75,76 @@ jobs:
         with:
           # Keep in sync with rust-toolchain.toml.
           toolchain: "1.100.1"
-      - name: Install cargo-mutants
-        # Exact version and --locked, as release.yml installs cargo-deb and
-        # cargo-generate-rpm. A crates.io version is immutable and --locked
-        # pins its dependency tree, so this binds the binary as tightly as
-        # actionlint.yml's tarball digest without a per-platform sha256 to
-        # hand-maintain, and without taiki-e/install-action (upstream's advice,
-        # but it resolves a release at run time). Dependabot cannot see this
-        # pin; bump it by hand. cargo-mutants' MSRV is 1.78, under the pin.
-        run: cargo install cargo-mutants --locked --version 25.3.1
       # No Swatinem/rust-cache: its key is per-job, so this would write a second
       # multi-hundred-MB entry that evicts ci.yml's by LRU once the repo is over
       # quota -- what that job's save-if comment is about -- to save a few
       # minutes on a job that runs for hours.
       - name: Mutate
+        # Scope lives in the files input below, not in .cargo/mutants.toml,
+        # because it is a CI budget decision and not a property of the tree:
+        # a hand-run must stay free to point anywhere. The workspace holds
+        # ~1700 mutants (1683 unfiltered at last --list) and server.rs alone
+        # 685; guard.rs is where the DESIGN.md invariants live, and main.rs is
+        # the startup wiring (the I9 --read-only tightening, the audit sink
+        # selection) that only a spawned process executes, so nearly nothing
+        # there is reached in process -- `serve_loop_failure` is the
+        # exception and its own unit tests kill both of its mutants.
+        # main.rs's five survivors came out of a hand run (#269);
+        # this job saw none of them while its scope was guard.rs alone.
+        # server.rs joined once the triage campaign had closed every one of
+        # its survivors, audit.rs (155) once its own triage landed, and the
+        # rest below once the 2026-10-11 campaign closed them. One file per
+        # line in the files input. Grow this by adding shards, not by
+        # dropping the filter. Live counts are in the step summary.
+        # Per-file exclusion notes for the widened scope: otel.rs carries
+        # the tier/variant/tag exclusions, policy.rs the glob-advance one,
+        # client.rs none; the eight small files carry two
+        # documented-not-tested exclusions (config port >=, custom comma
+        # collapse). Hand-reproduced cursor hangs (server, policy, guard,
+        # stdio) are excluded like otel's, so a verdict already in hand does
+        # not pay the floor weekly.
+        #
         # test_workspace and the timeout floor come from .cargo/mutants.toml so
         # a hand-run of the same scope behaves identically; only scope and
         # shard are CI's business. Shard membership is fixed by index before
-        # any shuffle; --no-shuffle (it shuffles by default) only keeps the
-        # order within a shard, so the artifact is diffable week to week.
+        # any shuffle; --no-shuffle, the shared action's default args (it
+        # shuffles by default), only keeps the order within a shard, so the
+        # artifact is diffable week to week.
         #
-        # Keep cargo-mutants' exit code rather than collapsing it: 2 (a mutant
-        # survived), 3 (one timed out, verdict unknown), 4 (the tests were
-        # already failing, so nothing was tested) and the rest (cargo-mutants
-        # broke) are four different things and only the first is a gap in the
-        # suite. The summary reads the counts instead of that code, because
-        # the code reports a timeout ahead of a survivor and would otherwise
-        # bury one behind the other: a timeout is not a survivor, and neither
-        # is allowed to hide the other. It opens with per-file `--list`
-        # counts so the comments above do not carry a number that drifts.
-        shell: bash
-        env:
-          MUTANTS_SHARD: ${{ matrix.shard }}
-          MUTANTS_SHARDS: ${{ strategy.job-total }}
-        run: |
-          set -euo pipefail
-          # One --file per path in MUTANTS_SCOPE: cargo-mutants takes the flag
-          # repeatedly and unions the files, and the shard split then runs over
-          # the combined list.
-          read -r -a scope <<< "${MUTANTS_SCOPE}"
-          files=()
-          for path in "${scope[@]}"; do
-            files+=(--file "${path}")
-          done
-          # --list does not build. GNU wc pads the count; $((n)) strips it.
-          {
-            echo '| file | mutants |'
-            echo '| --- | --- |'
-            total=0
-            for path in "${scope[@]}"; do
-              n=$(cargo mutants --list --file "${path}" | wc -l)
-              n=$((n))
-              echo "| ${path} | ${n} |"
-              total=$((total + n))
-            done
-            echo "| total | ${total} |"
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-          rc=0
-          cargo mutants --no-shuffle \
-            --shard "${MUTANTS_SHARD}/${MUTANTS_SHARDS}" \
-            "${files[@]}" || rc=$?
-          count() {
-            if [ -f "mutants.out/$1.txt" ]; then wc -l < "mutants.out/$1.txt"; else echo 0; fi
-          }
-          missed=$(count missed)
-          timedout=$(count timeout)
-          {
-            echo "## \`${MUTANTS_SCOPE}\` shard ${MUTANTS_SHARD}/${MUTANTS_SHARDS} (exit ${rc})"
-            echo
-            if [ "$rc" -eq 4 ]; then
-              echo '- The unmutated tests failed, so nothing was mutated and this run says nothing about coverage.'
-            elif [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && [ "$rc" -ne 3 ]; then
-              echo '- cargo-mutants itself failed; this run says nothing about coverage.'
-            fi
-            if [ "$missed" -gt 0 ]; then
-              echo "- ${missed} survived: behaviour pinned by no test."
-            fi
-            if [ "$timedout" -gt 0 ]; then
-              echo "- ${timedout} timed out: neither caught nor survivors. Each one hung, or outran the minimum_test_timeout floor in .cargo/mutants.toml; the verdict stays unknown until somebody reproduces it by hand."
-            fi
-            if [ "$rc" -eq 0 ] && [ "$missed" -eq 0 ] && [ "$timedout" -eq 0 ]; then
-              echo '- Every mutant in this shard was caught.'
-            fi
-            echo
-            echo '| caught | missed | timeout | unviable |'
-            echo '| --- | --- | --- | --- |'
-            echo "| $(count caught) | ${missed} | ${timedout} | $(count unviable) |"
-            for class in missed timeout unviable; do
-              if [ -s "mutants.out/${class}.txt" ]; then
-                echo
-                echo "### ${class}"
-                echo '```'
-                cat "mutants.out/${class}.txt"
-                echo '```'
-              fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
+        # The shared action preserves cargo-mutants' exit code rather than
+        # collapsing it: 2 (a mutant survived), 3 (one timed out, verdict
+        # unknown), 4 (the tests were already failing, so nothing was tested)
+        # and the rest (cargo-mutants broke) are four different things and
+        # only the first is a gap in the suite. Its step summary reads the
+        # counts instead of that code, because the code reports a timeout
+        # ahead of a survivor and would otherwise bury one behind the other:
+        # a timeout is not a survivor, and neither is allowed to hide the
+        # other. It opens with per-file `--list` counts so the comments above
+        # do not carry a number that drifts.
+        uses: geckonia/shared-ci-actions/mutants@affd02e7a909ec5aabf96c9be067841de501fdc4  # v1.4.2
+        with:
+          shard: ${{ matrix.shard }}
+          shards: ${{ strategy.job-total }}
+          files: |
+            crates/bugwarden-core/src/guard.rs
+            crates/bugwarden/src/main.rs
+            crates/bugwarden/src/server.rs
+            crates/bugwarden/src/server/vetted.rs
+            crates/bugwarden/src/audit.rs
+            crates/bugwarden/src/otel.rs
+            crates/bugwarden-core/src/client.rs
+            crates/bugwarden-core/src/policy.rs
+            crates/bugwarden-core/src/custom_fields.rs
+            crates/bugwarden/src/config.rs
+            crates/bugwarden/src/http_auth.rs
+            crates/bugwarden/src/stdio.rs
+            crates/bugwarden/src/tracing_fields.rs
+            crates/bugwarden/src/http_session.rs
+            crates/bugwarden/src/panic_hook.rs
+            crates/bugwarden-core/src/quoted.rs
       - name: Archive mutants.out
         # always(): the failing runs are the interesting ones, and
-        # mutants.out/log holds the per-mutant cargo output the summary above
+        # mutants.out/log holds the per-mutant cargo output the step summary
         # only counts. 30 days outlasts a holiday without accumulating forever.
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
