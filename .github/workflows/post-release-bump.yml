@@ -68,6 +68,12 @@ jobs:
             cargo metadata --locked --format-version 1 >/dev/null
             # Regenerate the man page for the new version.
             cargo run --locked -p bugwarden --features gen --bin bugwarden-gen
+            # The bump is version-only: exactly these four files change.
+            # The shared action checks changed paths are allowed; this
+            # checks none of the four is missing.
+            files="$(git status --porcelain=v1 --no-renames | cut -c4- | sort)"
+            want="$(printf 'Cargo.lock\nCargo.toml\ncrates/bugwarden/Cargo.toml\ncrates/bugwarden/man/bugwarden.1\n')"
+            [ "$files" = "$want" ] || { echo "::error::unexpected changed files after the bump:"; echo "$files"; exit 1; }
           paths: |
             Cargo.toml
             Cargo.lock
