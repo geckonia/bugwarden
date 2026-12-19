@@ -585,7 +585,8 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
     // difference, so its fields are pinned with the error's.
     use std::sync::atomic::Ordering;
 
-    let (addr, accepts) = stall_server();
+    let server = stall_server(2);
+    let (addr, accepts) = (server.addr, Arc::clone(&server.accepts));
 
     let bz = BugzillaClient::new(&format!("http://{addr}"), false, TEST_USER_AGENT)
         .expect("client must build")
@@ -651,11 +652,65 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
 /// response text into an error or a warn line is unmistakable (I12).
 const STALL_MARKER: &str = "STALLBODYMARKER";
 
-/// A server that answers every request with a 200 response line and a
-/// body fragment naming [`STALL_MARKER`], then holds the body open past
-/// the client's timeout. Returns its address and a count of accepted
-/// connections, so a test can pin the attempt count.
-fn stall_server() -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
+/// A stalled-body server bounded to the requests a test expects.
+///
+/// Dropping it stops the listener and every connection worker and joins
+/// them, so a test that fails part-way leaves no detached thread in
+/// `accept` or in the body hold for the rest of the process.
+struct StallServer {
+    addr: std::net::SocketAddr,
+    accepts: Arc<std::sync::atomic::AtomicUsize>,
+    stop: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    streams: Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+    listener: Option<std::thread::JoinHandle<()>>,
+    workers: Arc<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>>,
+}
+
+impl Drop for StallServer {
+    fn drop(&mut self) {
+        {
+            let (lock, wake) = &*self.stop;
+            *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            wake.notify_all();
+        }
+        // Wake a listener still parked in `accept` on a request that
+        // never came; it sees the stop flag and discards this connection
+        // uncounted. Refused is fine: the expected requests all arrived
+        // and the listener already exited.
+        let _ = std::net::TcpStream::connect(self.addr);
+        if let Some(listener) = self.listener.take() {
+            let _ = listener.join();
+        }
+        // After the listener join every worker is registered, so this
+        // reaches workers whose stream clone landed after any earlier
+        // shutdown could have run; it also unblocks a worker still
+        // reading request headers.
+        for stream in self
+            .streams
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+        {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        let workers: Vec<_> = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect();
+        for worker in workers {
+            let _ = worker.join();
+        }
+    }
+}
+
+/// A server that answers `expected` requests with a 200 response line
+/// and a body fragment naming [`STALL_MARKER`], then holds each body
+/// open past the client's timeout. The returned guard carries its
+/// address and a count of accepted connections, so a test can pin the
+/// attempt count; dropping the guard stops and joins its threads.
+fn stall_server(expected: usize) -> StallServer {
     use std::io::{Read as _, Write as _};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -663,14 +718,31 @@ fn stall_server() -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>)
     let addr = listener.local_addr().expect("stall server address");
     let accepts = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&accepts);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
+    let stop = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let listener_stop = Arc::clone(&stop);
+    let streams: Arc<std::sync::Mutex<Vec<std::net::TcpStream>>> = Arc::default();
+    let listener_streams = Arc::clone(&streams);
+    let workers: Arc<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>> = Arc::default();
+    let listener_workers = Arc::clone(&workers);
+    let listener = std::thread::spawn(move || {
+        for _ in 0..expected {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            if *listener_stop.0.lock().expect("the stall stop lock") {
+                return;
+            }
             counted.fetch_add(1, Ordering::SeqCst);
+            let clone = stream.try_clone().expect("clone the stall stream");
+            listener_streams
+                .lock()
+                .expect("the stall streams lock")
+                .push(clone);
+            let worker_stop = Arc::clone(&listener_stop);
             // One thread per connection: the stall below must not queue
             // the next attempt behind it, or that attempt would time
             // out before its response line instead of during its body.
-            std::thread::spawn(move || {
+            let worker = std::thread::spawn(move || {
                 // Consume the request headers before answering, so the
                 // response is not lost to a reset.
                 let mut request = Vec::new();
@@ -690,12 +762,57 @@ fn stall_server() -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>)
                     .as_bytes(),
                 );
                 let _ = stream.flush();
-                // Hold the body open past the client's 200 ms timeout.
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                // Hold the body open past the client's 200 ms timeout,
+                // unless the guard drops first.
+                let (lock, wake) = &*worker_stop;
+                let stopped = lock.lock().expect("the stall stop lock");
+                let _ = wake
+                    .wait_timeout_while(stopped, std::time::Duration::from_secs(2), |stop| !*stop)
+                    .expect("the stall stop lock");
             });
+            listener_workers
+                .lock()
+                .expect("the stall workers lock")
+                .push(worker);
         }
     });
-    (addr, accepts)
+    StallServer {
+        addr,
+        accepts,
+        stop,
+        streams,
+        listener: Some(listener),
+        workers,
+    }
+}
+
+#[test]
+fn dropping_the_stall_server_stops_its_listener_and_worker() {
+    use std::io::{Read as _, Write as _};
+
+    // No request at all: the drop must wake the parked listener.
+    let idle = stall_server(1);
+    drop(idle);
+
+    // A request in its body hold: the drop must cut the hold short
+    // instead of waiting it out, as it does when an assertion fails.
+    let server = stall_server(1);
+    let addr = server.addr;
+    let mut stream = std::net::TcpStream::connect(addr).expect("connect to the stall server");
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nhost: stall\r\n\r\n")
+        .expect("send the request");
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .expect("bound the response read");
+    let mut fragment = [0_u8; 64];
+    stream.read_exact(&mut fragment).expect("the response line");
+    let started = std::time::Instant::now();
+    drop(server);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "the drop joins the worker without waiting out the body hold"
+    );
 }
 
 #[tokio::test]
@@ -708,7 +825,8 @@ async fn a_body_read_timeout_keeps_the_seen_status_in_status_warns() {
     // no response text beside it (#488).
     use std::sync::atomic::Ordering;
 
-    let (addr, accepts) = stall_server();
+    let server = stall_server(5);
+    let (addr, accepts) = (server.addr, Arc::clone(&server.accepts));
     let bz = BugzillaClient::new(&format!("http://{addr}"), false, TEST_USER_AGENT)
         .expect("client must build")
         .with_retry_delays([std::time::Duration::ZERO; 2])

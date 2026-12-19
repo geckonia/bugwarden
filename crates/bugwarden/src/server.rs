@@ -8434,22 +8434,98 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_body_read_timeout_keeps_the_seen_status_in_refusal_warns() {
-        // A body that stalls after a 200 response line is not a
-        // Bugzilla refusal, so a warn built from the refusal type alone
-        // would log no status and read like a pre-header timeout. Both
-        // refusal splits must carry the seen status, with no response
-        // text on the warn line (#488).
+    /// A stalled-body server bounded to the requests a test expects.
+    ///
+    /// Dropping it stops the listener and every connection worker and
+    /// joins them, so a test that fails part-way leaves no detached
+    /// thread in `accept` or in the body hold for the rest of the
+    /// process.
+    struct StallServer {
+        addr: std::net::SocketAddr,
+        stop: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+        streams: std::sync::Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+        listener: Option<std::thread::JoinHandle<()>>,
+        workers: std::sync::Arc<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>>,
+    }
+
+    impl Drop for StallServer {
+        fn drop(&mut self) {
+            {
+                let (lock, wake) = &*self.stop;
+                *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                wake.notify_all();
+            }
+            // Wake a listener still parked in `accept` on a request
+            // that never came; it sees the stop flag and discards this
+            // connection. Refused is fine: the expected requests all
+            // arrived and the listener already exited.
+            let _ = std::net::TcpStream::connect(self.addr);
+            if let Some(listener) = self.listener.take() {
+                let _ = listener.join();
+            }
+            // After the listener join every worker is registered, so
+            // this reaches workers whose stream clone landed after any
+            // earlier shutdown could have run; it also unblocks a
+            // worker still reading request headers.
+            for stream in self
+                .streams
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+            {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            let workers: Vec<_> = self
+                .workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .drain(..)
+                .collect();
+            for worker in workers {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    /// A server that answers `expected` requests with a 200 response
+    /// line and `body_fragment`, then holds each body open past the
+    /// client's timeout. Dropping the returned guard stops and joins
+    /// its threads.
+    fn stall_server(expected: usize, body_fragment: String) -> StallServer {
         use std::io::{Read as _, Write as _};
 
-        const MARKER: &str = "STALLBODYMARKER";
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the stall server");
         let addr = listener.local_addr().expect("stall server address");
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                std::thread::spawn(move || {
+        let stop = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let listener_stop = std::sync::Arc::clone(&stop);
+        let streams: std::sync::Arc<std::sync::Mutex<Vec<std::net::TcpStream>>> =
+            std::sync::Arc::default();
+        let listener_streams = std::sync::Arc::clone(&streams);
+        let workers: std::sync::Arc<std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>> =
+            std::sync::Arc::default();
+        let listener_workers = std::sync::Arc::clone(&workers);
+        let listener = std::thread::spawn(move || {
+            for _ in 0..expected {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                if *listener_stop.0.lock().expect("the stall stop lock") {
+                    return;
+                }
+                let clone = stream.try_clone().expect("clone the stall stream");
+                listener_streams
+                    .lock()
+                    .expect("the stall streams lock")
+                    .push(clone);
+                let worker_stop = std::sync::Arc::clone(&listener_stop);
+                let body_fragment = body_fragment.clone();
+                // One thread per connection: the stall below must not
+                // queue the next attempt behind it, or that attempt
+                // would time out before its response line instead of
+                // during its body.
+                let worker = std::thread::spawn(move || {
+                    // Consume the request headers before answering, so
+                    // the response is not lost to a reset.
                     let mut request = Vec::new();
                     let mut chunk = [0_u8; 1024];
                     while !request.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -8462,15 +8538,75 @@ mod tests {
                         format!(
                             "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
                              content-length: 256\r\n\r\n\
-                             {{\"version\": \"{MARKER}\""
+                             {body_fragment}"
                         )
                         .as_bytes(),
                     );
                     let _ = stream.flush();
-                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    // Hold the body open past the client's 200 ms
+                    // timeout, unless the guard drops first.
+                    let (lock, wake) = &*worker_stop;
+                    let stopped = lock.lock().expect("the stall stop lock");
+                    let _ = wake
+                        .wait_timeout_while(stopped, std::time::Duration::from_secs(2), |stop| {
+                            !*stop
+                        })
+                        .expect("the stall stop lock");
                 });
+                listener_workers
+                    .lock()
+                    .expect("the stall workers lock")
+                    .push(worker);
             }
         });
+        StallServer {
+            addr,
+            stop,
+            streams,
+            listener: Some(listener),
+            workers,
+        }
+    }
+
+    #[test]
+    fn dropping_the_stall_server_stops_its_listener_and_worker() {
+        use std::io::{Read as _, Write as _};
+
+        // No request at all: the drop must wake the parked listener.
+        let idle = stall_server(1, String::new());
+        drop(idle);
+
+        // A request in its body hold: the drop must cut the hold short
+        // instead of waiting it out, as it does when an assertion fails.
+        let server = stall_server(1, "{\"version\": \"x\"".to_string());
+        let addr = server.addr;
+        let mut stream = std::net::TcpStream::connect(addr).expect("connect to the stall server");
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nhost: stall\r\n\r\n")
+            .expect("send the request");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .expect("bound the response read");
+        let mut fragment = [0_u8; 64];
+        stream.read_exact(&mut fragment).expect("the response line");
+        let started = std::time::Instant::now();
+        drop(server);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "the drop joins the worker without waiting out the body hold"
+        );
+    }
+
+    #[test]
+    fn a_body_read_timeout_keeps_the_seen_status_in_refusal_warns() {
+        // A body that stalls after a 200 response line is not a
+        // Bugzilla refusal, so a warn built from the refusal type alone
+        // would log no status and read like a pre-header timeout. Both
+        // refusal splits must carry the seen status, with no response
+        // text on the warn line (#488).
+        const MARKER: &str = "STALLBODYMARKER";
+        let server = stall_server(1, format!("{{\"version\": \"{MARKER}\""));
+        let addr = server.addr;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
