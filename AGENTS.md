@@ -200,23 +200,30 @@ A release is one push of an annotated tag; nothing is released by hand.
 
 - The tag is the bare version, no `v` prefix (`0.1.0`, `0.2.0-rc.1`; a
   pre-release must be hyphenated semver, Cargo rejects `0.2.0rc1`), and
-  must equal `[workspace.package] version` — the workflow refuses to build
-  a tag that disagrees with the manifest. Bump the version in a normal PR
-  first, then tag the merge commit on `main`.
+  must equal `[workspace.package] version` exactly (a pre-release tag
+  needs the pre-release version in the manifest), with both member
+  manifests inheriting it. The `check-version` job also requires the
+  tag commit to tip `main`, so a matching-version tag on a stale
+  commit never publishes. Bump the version in a normal PR first, then
+  tag the merge commit on `main`.
 - `.github/workflows/release.yml` then does everything: hermetic builds for
   x86_64-unknown-linux-gnu and aarch64-apple-darwin, an x86_64 `.deb` and
-  `.rpm`, a GitHub release with all of those and their `.sha256` files (a
+  `.rpm`, a GitHub release with all of those, their `.sha256` files, a
+  combined `SHA256SUMS`, and an `.asc` signature beside every file (a
   tag that is not bare `X.Y.Z` is published as a pre-release and never
   becomes Latest, as it never becomes the image's `:latest`), and
   finally the crates.io publish — `bugwarden-core` before `bugwarden`,
   because the binary crate resolves its dependency from the index and cannot
   be packaged before core is there.
-- Every released artifact is attested with
-  `actions/attest-build-provenance` in the `release` job, between the
-  artifact download and `gh release create`: a provenance failure must cost
-  the tag rather than leave a published release nobody can verify. Subjects
-  are `dist/*` less the `.sha256` files, so a new artifact is covered
-  without editing the step. Verify with `gh attestation verify <file>
+- The `release` job runs `release-checksums`, `sign-artifacts`, then
+  `release-publish`, in that order: checksums assert the exact asset
+  count, signing fails closed with no opt-out, and a signing or
+  provenance failure costs the tag rather than leaving a published
+  release nobody can verify. `release-publish` attests the primary
+  assets (the tarballs, `.deb`, and `.rpm` named in `subject-path`),
+  verifies every signature against the `GPG_PUBLIC_KEY` repository
+  variable, and creates the release with the signed set. Verify with
+  `gh attestation verify <file>
   --repo geckonia/bugwarden`. crates.io gets its own provenance from Trusted
   Publishing. Each architecture's container digest is attested in the
   `container` job after push-by-digest and before smoke, so a provenance
