@@ -19,21 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Delete superseded cache generations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # A key's trailing hash segment (Cargo.lock hash, or
-          # rust-cache's lockfile-hash component) is what changes
-          # per generation; stripping it groups a key's generations
-          # together for the keep-newest pass.
-          gh cache list --repo "$REPO" --limit 100 --json id,key,createdAt |
-            jq -r '.[] | [(.key | sub("-[0-9a-fA-F]{6,64}$"; "")), .createdAt, .id] | @tsv' |
-            sort -t $'\t' -k1,1 -k2,2r |
-            awk -F'\t' '{ if ($1 != prev) { prev = $1 } else { print $3 } }' |
-            while read -r id; do
-              echo "Deleting superseded cache id $id"
-              gh cache delete "$id" --repo "$REPO"
-            done
+      - uses: geckonia/shared-ci-actions/cache-prune@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
+        with:
+          token: ${{ github.token }}

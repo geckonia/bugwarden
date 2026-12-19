@@ -3,7 +3,7 @@
 # From the repository root:
 #   cargo deny check
 #
-# CI: EmbarkStudios/cargo-deny-action@v2 discovers this file next to the
+# CI: the shared rust-deny action discovers this file next to the
 # workspace Cargo.toml.
 
 [graph]

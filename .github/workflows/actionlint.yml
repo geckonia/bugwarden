@@ -25,16 +25,14 @@ jobs:
     # here as it stands. The shared action installs actionlint by
     # sha256 digest, asserts shellcheck is present (actionlint drops
     # a rule whose external tool is missing and still exits 0), and
-    # fails when a shellcheck glob matches no file.
+    # shellcheck is a no-op when a glob matches no file.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/actionlint@0bd108e0a7304fb5877eb2b58d2c0a04683d8e8b  # v1.3.0
+      - uses: geckonia/shared-ci-actions/actionlint@4d0a0e4103b73cb1abb7954ac7e07ff6bc475bca  # v1.4.0
         with:
-          # scripts/ holds the only shell scripts in the tree; the
-          # shared default also names .github/workflows/*.sh, which
-          # matches nothing here and fails the must-match check.
+          # scripts/ holds the only shell scripts in the tree.
           shellcheck-globs: scripts/*.sh
