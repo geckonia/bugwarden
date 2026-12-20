@@ -345,13 +345,22 @@ jobs:
           fi
           echo "in sync: docs/DESIGN.md stamps rmcp $lock, quotes requirement $quote"
       - name: Both drift legs passed
+        shell: bash
         env:
           TOOLCHAIN: ${{ steps.toolchain.outcome }}
           DESIGN_STAMP: ${{ steps.design-stamp.outcome }}
         run: |
           set -euo pipefail
-          test "$TOOLCHAIN" = success
-          test "$DESIGN_STAMP" = success
+          failed=0
+          if [ "$TOOLCHAIN" != success ]; then
+            echo "::error::toolchain-drift leg did not succeed (outcome: $TOOLCHAIN)"
+            failed=1
+          fi
+          if [ "$DESIGN_STAMP" != success ]; then
+            echo "::error::design-stamp-drift leg did not succeed (outcome: $DESIGN_STAMP)"
+            failed=1
+          fi
+          exit "$failed"
 
   changes:
     # Gate for the docker job: a full image build on every PR would be the
