@@ -45,4 +45,4 @@ jobs:
         with:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: geckonia/shared-ci-actions/freshness@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
+      - uses: geckonia/shared-ci-actions/freshness@55efb4b971f8605a0f4c5ace31e8047db73d1eaa # main
