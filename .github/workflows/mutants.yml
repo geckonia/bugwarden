@@ -125,6 +125,20 @@ jobs:
         with:
           shard: ${{ matrix.shard }}
           shards: ${{ strategy.job-total }}
+          # Explicit caps sized to this scope: ~1640 mutants over
+          # 16 shards is ~103 a shard, so 128 admits growth before
+          # the cap names it. At ~80 s a mutant a shard runs near
+          # two hours; the 210-minute budget stops it inside the
+          # 240-minute job timeout, leaving room for checkout,
+          # install, listing and the artifact upload. The shared
+          # defaults (12 mutants, 45 minutes) size the template's
+          # weekly budget and would refuse this scope outright.
+          max-shards: "16"
+          max-mutants: "128"
+          budget-minutes: "210"
+          # No shared cache either: the no-Swatinem comment above
+          # the step is the design, and the action default is on.
+          cache: "false"
           files: |
             crates/bugwarden-core/src/guard.rs
             crates/bugwarden/src/main.rs
