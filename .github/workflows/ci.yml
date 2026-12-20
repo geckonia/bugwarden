@@ -427,7 +427,7 @@ jobs:
       # a release off restored build state, the same rule the
       # rust cache steps follow. The release build stays
       # hermetic and uncached in release.yml.
-      - uses: geckonia/shared-ci-actions/docker-build@e41a9f2f15b6ff306960dfc45d86b0e3d962cc63  # v3.0.0
+      - uses: geckonia/shared-ci-actions/docker-build@31a43b702429ae9c8287bcfa89c20512fbbf42b8  # v3.0.0
         with:
           context: .
           platforms: linux/amd64
