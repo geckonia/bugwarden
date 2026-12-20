@@ -111,8 +111,8 @@ jobs:
 
       - name: Stage tarball files
         # release-package preserves file paths; the committed man
-        # pages and completions (kept in sync by the
-        # rust-assets-drift CI job) ship at the tarball root, so
+        # pages and completions (kept in sync by the assets-drift
+        # step in ci.yml's rust job) ship at the tarball root, so
         # stage them there first. `cp -R` exists on both the
         # ubuntu and macOS runners.
         shell: bash
