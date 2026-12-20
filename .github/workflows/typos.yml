@@ -10,8 +10,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Cancel superseded PR runs, but let main runs finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Cancel superseded PR and main runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   typos:
