@@ -19,13 +19,14 @@ concurrency:
 jobs:
   advisories:
     # `cargo deny check advisories` against a freshly fetched advisory-db.
-    # Config: deny.toml, same file ci.yml's rust-deny uses.
+    # Config: deny.toml, same file ci.yml's cargo-deny step uses.
     #
     # Its own workflow, not a `schedule:` on ci.yml: that trigger is
     # workflow-level and would run every ci.yml job weekly. And deliberately
-    # NOT the gating rust-deny job — keep this off the required contexts, so
-    # a RustSec advisory published today fails here rather than reddening
-    # main or whichever stranger's PR arrives next.
+    # NOT the gating cargo-deny step — keep this off the required
+    # contexts, so a RustSec advisory published today fails here
+    # rather than reddening main or whichever stranger's PR
+    # arrives next.
     #
     # Surfacing is GitHub's failed-run email to the repo owner. Nothing
     # pages, nothing files an issue. GitHub also disables crons after 60 days

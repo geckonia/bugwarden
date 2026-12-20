@@ -6,10 +6,9 @@
 # attempt of a run (a failing debug re-run is attempt 2 and cannot
 # trigger another), and only ci. Release, lockfile-refresh,
 # post-release-bump and automerge stay off the list: their re-runs
-# can re-publish or repeat a write. CodeQL, actionlint, typos,
-# dependency-review, narration-comments, freshness, advisories,
-# mutants and perf gain nothing from debug logs or cost hours to
-# repeat. This workflow never watches itself.
+# can re-publish or repeat a write. CodeQL, lint, freshness,
+# advisories, mutants and perf gain nothing from debug logs or
+# cost hours to repeat. This workflow never watches itself.
 #
 # A workflow_run-triggered workflow fires only from the default
 # branch, so this is active once it is on main. Debug logs are

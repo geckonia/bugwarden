@@ -66,6 +66,128 @@ jobs:
           clippy-args: --workspace --all-targets -- -D warnings
           extra-clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
           extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
+      # The small legs below run as steps in this job after the
+      # Rust checks, on the same checkout, toolchain and cache.
+      # Toolchain and design-stamp drift: two checks, one
+      # checkout. The toolchain check: the image build stage
+      # never COPYs rust-toolchain.toml, so a base-image bump
+      # can move the container's rustc off the pinned channel
+      # with nothing failing. The design-stamp check:
+      # docs/DESIGN.md hard-stamps the pinned rmcp version in
+      # registry-path, macro-crate, git-tag and prose shapes --
+      # including one line that names the version with no `rmcp`
+      # token on it at all -- and #135 exists because a bump
+      # landed and they went stale. Deliberately not behind the
+      # `changes` paths filter: both checks are a few sed calls,
+      # and paths-filter would skip them on a tag push.
+      # release.yml carries its own toolchain-drift copy gating
+      # the image push; the design-stamp leg lives only here,
+      # where a docs stamp belongs. This job is the required
+      # context that blocks the merge, so a bump is caught on
+      # the PR. Both legs always run (continue-on-error) and
+      # the aggregate step fails the job when either leg
+      # failed, so one red leg does not hide the other.
+      - name: Toolchain drift
+        id: toolchain
+        continue-on-error: true
+        uses: geckonia/shared-ci-actions/toolchain-drift@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
+      - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
+        id: design-stamp
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # In a lock entry version always follows name, so `n` fails closed if
+          # that shape ever changes. Two rmcp entries would be ambiguous, so
+          # anything but exactly one line is an error, not a pick.
+          lock="$(sed -nE '/^name = "rmcp"$/{n;s/^version = "([^"]*)"$/\1/p;}' Cargo.lock)"
+          if [ -z "$lock" ] || [ "$(printf '%s\n' "$lock" | wc -l)" -ne 1 ]; then
+            echo "::error::cannot read one rmcp version from Cargo.lock (got '$lock')"
+            exit 1
+          fi
+          # Every three-or-more-part version token in the file, not just the
+          # ones on a line mentioning rmcp: one stamp says only "in 3.10.0". The
+          # loopback addresses are the sole other such token today and this
+          # check keeps it that way -- a new non-rmcp X.Y.Z fails here and has
+          # to be decided, rather than being silently skipped by a narrower
+          # pattern (#171). Comparison is textual: a prerelease pin
+          # (3.1.4-rc.1) fails closed until this pattern learns the suffix.
+          drift=0
+          stamps="$(grep -oE '[0-9]+(\.[0-9]+){2,}' docs/DESIGN.md \
+            | grep -vE '^127\.0\.0\.[0-9]+$' | sort -u)" || true
+          if [ -z "$stamps" ]; then
+            echo "::error::no version stamps found in docs/DESIGN.md -- the doc or this pattern changed"
+            exit 1
+          fi
+          while IFS= read -r stamp; do
+            if [ "$stamp" != "$lock" ]; then
+              echo "::error::stamp drift: docs/DESIGN.md says $stamp but Cargo.lock pins rmcp $lock"
+              grep -nF -- "$stamp" docs/DESIGN.md || true
+              drift=1
+            fi
+          done <<< "$stamps"
+          # The one two-part stamp is DESIGN.md quoting the manifest's own
+          # requirement, so it is compared with that manifest and not with the
+          # lock: a lock-only patch bump does not move the requirement, and
+          # comparing it there would teach the doc to misquote Cargo.toml.
+          # DESIGN.md's other two-part mentions ("rmcp 3.10 usage notes", "rmcp
+          # 3.10 default") stay unchecked -- the file also names rmcp 2.2 and
+          # axum 0.8 in that shape, so no line rule tells a stamp from a
+          # deliberate reference. They can only go stale alongside a three-part
+          # stamp, which already fails above.
+          req="$(sed -nE 's/^rmcp = \{ version = "([^"]*)".*/\1/p' crates/bugwarden/Cargo.toml | sort -u)"
+          quote="$(sed -nE 's/.*rmcp = \{ version = "([^"]*)".*/\1/p' docs/DESIGN.md | sort -u)"
+          if [ -z "$req" ] || [ -z "$quote" ] || [ "$req" != "$quote" ]; then
+            echo "::error::quote drift: docs/DESIGN.md quotes rmcp version '$quote' but crates/bugwarden/Cargo.toml requires '$req'"
+            drift=1
+          fi
+          if [ "$drift" -ne 0 ]; then
+            exit 1
+          fi
+          echo "in sync: docs/DESIGN.md stamps rmcp $lock, quotes requirement $quote"
+      - name: Both drift legs passed
+        shell: bash
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          DESIGN_STAMP: ${{ steps.design-stamp.outcome }}
+        run: |
+          set -euo pipefail
+          failed=0
+          if [ "$TOOLCHAIN" != success ]; then
+            echo "::error::toolchain-drift leg did not succeed (outcome: $TOOLCHAIN)"
+            failed=1
+          fi
+          if [ "$DESIGN_STAMP" != success ]; then
+            echo "::error::design-stamp-drift leg did not succeed (outcome: $DESIGN_STAMP)"
+            failed=1
+          fi
+          exit "$failed"
+      # Dependency policy for the Rust workspace. Config:
+      # deny.toml next to the workspace manifest
+      # (auto-discovered by cargo-deny).
+      - name: cargo-deny
+        # deny.toml's [graph] owns feature selection (all-features
+        # there), so the shared action's all-features stays false.
+        uses: geckonia/shared-ci-actions/rust-deny@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
+      # Regenerate the committed man page and shell completions
+      # from the clap CLI and fail if they drift. Last step in
+      # the job: in-place regeneration rewrites the asset
+      # directories, so no later step runs on a regenerated
+      # tree.
+      # In-place mode: the shared action removes the asset
+      # directories, runs the generator with no argument, and fails
+      # on a git diff or on untracked or ignored files in them, so
+      # an asset the generator no longer emits surfaces as a
+      # deletion instead of shipping stale.
+      - name: Assets drift
+        uses: geckonia/shared-ci-actions/assets-drift@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
+        with:
+          # Own Cache cargo step above; the shared cache stays off.
+          cache: "false"
+          gen-bin: bugwarden-gen
+          package: bugwarden
+          asset-dirs: crates/bugwarden/man crates/bugwarden/completions
+          mode: in-place
 
   rust-macos:
     # Portability check on macOS (Apple Silicon, aarch64-apple-darwin): build
@@ -161,20 +283,6 @@ jobs:
           # extra doc leg; beta carries no generator clippy leg.
           extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
-  rust-deny:
-    # Dependency policy for the Rust workspace. Config: deny.toml
-    # next to the workspace manifest (auto-discovered by cargo-deny).
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: cargo-deny
-        # deny.toml's [graph] owns feature selection (all-features
-        # there), so the shared action's all-features stays false.
-        uses: geckonia/shared-ci-actions/rust-deny@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
-
   rust-msrv:
     # Compile with the minimum supported Rust version (rust-version in
     # Cargo.toml) so MSRV cannot silently drift.
@@ -237,140 +345,6 @@ jobs:
           cache: "false"
           checks: check
           extra-check-args: -p bugwarden --features gen --all-targets --locked
-
-  rust-assets-drift:
-    # Regenerate the committed man page + shell completions from the clap CLI
-    # and fail if they drift.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
-        with:
-          # Keep in sync with rust-toolchain.toml.
-          toolchain: "1.100.1"
-      - name: Cache cargo
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-        with:
-          workspaces: . -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # In-place mode: the shared action removes the asset
-      # directories, runs the generator with no argument, and fails
-      # on a git diff or on untracked or ignored files in them, so
-      # an asset the generator no longer emits surfaces as a
-      # deletion instead of shipping stale.
-      - uses: geckonia/shared-ci-actions/assets-drift@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
-        with:
-          # Own Cache cargo step above; the shared cache stays off.
-          cache: "false"
-          gen-bin: bugwarden-gen
-          package: bugwarden
-          asset-dirs: crates/bugwarden/man crates/bugwarden/completions
-          mode: in-place
-
-  toolchain-drift:
-    # Two drift checks on one runner, one checkout. The toolchain
-    # check: the image build stage never COPYs rust-toolchain.toml,
-    # so a base-image bump can move the container's rustc off the
-    # pinned channel with nothing failing. The design-stamp check:
-    # docs/DESIGN.md hard-stamps the pinned rmcp version in
-    # registry-path, macro-crate, git-tag and prose shapes --
-    # including one line that names the version with no `rmcp`
-    # token on it at all -- and #135 exists because a bump landed
-    # and they went stale. Deliberately not behind the `changes`
-    # paths filter: both checks are a few sed calls, and
-    # paths-filter would skip them on a tag push. release.yml
-    # carries its own toolchain-drift copy gating the image push;
-    # the design-stamp leg lives only here, where a docs stamp
-    # belongs. This job is the required context that blocks the
-    # merge, so a bump is caught on the PR.
-    # Both legs always run (continue-on-error) and the final step
-    # fails the job when either leg failed, so one red leg does
-    # not hide the other.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - id: toolchain
-        continue-on-error: true
-        uses: geckonia/shared-ci-actions/toolchain-drift@0860d3aa1de7183e2bda79be973095c05d026814  # v3.0.0
-      - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
-        id: design-stamp
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          # In a lock entry version always follows name, so `n` fails closed if
-          # that shape ever changes. Two rmcp entries would be ambiguous, so
-          # anything but exactly one line is an error, not a pick.
-          lock="$(sed -nE '/^name = "rmcp"$/{n;s/^version = "([^"]*)"$/\1/p;}' Cargo.lock)"
-          if [ -z "$lock" ] || [ "$(printf '%s\n' "$lock" | wc -l)" -ne 1 ]; then
-            echo "::error::cannot read one rmcp version from Cargo.lock (got '$lock')"
-            exit 1
-          fi
-          # Every three-or-more-part version token in the file, not just the
-          # ones on a line mentioning rmcp: one stamp says only "in 3.10.0". The
-          # loopback addresses are the sole other such token today and this
-          # check keeps it that way -- a new non-rmcp X.Y.Z fails here and has
-          # to be decided, rather than being silently skipped by a narrower
-          # pattern (#171). Comparison is textual: a prerelease pin
-          # (3.1.4-rc.1) fails closed until this pattern learns the suffix.
-          drift=0
-          stamps="$(grep -oE '[0-9]+(\.[0-9]+){2,}' docs/DESIGN.md \
-            | grep -vE '^127\.0\.0\.[0-9]+$' | sort -u)" || true
-          if [ -z "$stamps" ]; then
-            echo "::error::no version stamps found in docs/DESIGN.md -- the doc or this pattern changed"
-            exit 1
-          fi
-          while IFS= read -r stamp; do
-            if [ "$stamp" != "$lock" ]; then
-              echo "::error::stamp drift: docs/DESIGN.md says $stamp but Cargo.lock pins rmcp $lock"
-              grep -nF -- "$stamp" docs/DESIGN.md || true
-              drift=1
-            fi
-          done <<< "$stamps"
-          # The one two-part stamp is DESIGN.md quoting the manifest's own
-          # requirement, so it is compared with that manifest and not with the
-          # lock: a lock-only patch bump does not move the requirement, and
-          # comparing it there would teach the doc to misquote Cargo.toml.
-          # DESIGN.md's other two-part mentions ("rmcp 3.10 usage notes", "rmcp
-          # 3.10 default") stay unchecked -- the file also names rmcp 2.2 and
-          # axum 0.8 in that shape, so no line rule tells a stamp from a
-          # deliberate reference. They can only go stale alongside a three-part
-          # stamp, which already fails above.
-          req="$(sed -nE 's/^rmcp = \{ version = "([^"]*)".*/\1/p' crates/bugwarden/Cargo.toml | sort -u)"
-          quote="$(sed -nE 's/.*rmcp = \{ version = "([^"]*)".*/\1/p' docs/DESIGN.md | sort -u)"
-          if [ -z "$req" ] || [ -z "$quote" ] || [ "$req" != "$quote" ]; then
-            echo "::error::quote drift: docs/DESIGN.md quotes rmcp version '$quote' but crates/bugwarden/Cargo.toml requires '$req'"
-            drift=1
-          fi
-          if [ "$drift" -ne 0 ]; then
-            exit 1
-          fi
-          echo "in sync: docs/DESIGN.md stamps rmcp $lock, quotes requirement $quote"
-      - name: Both drift legs passed
-        shell: bash
-        env:
-          TOOLCHAIN: ${{ steps.toolchain.outcome }}
-          DESIGN_STAMP: ${{ steps.design-stamp.outcome }}
-        run: |
-          set -euo pipefail
-          failed=0
-          if [ "$TOOLCHAIN" != success ]; then
-            echo "::error::toolchain-drift leg did not succeed (outcome: $TOOLCHAIN)"
-            failed=1
-          fi
-          if [ "$DESIGN_STAMP" != success ]; then
-            echo "::error::design-stamp-drift leg did not succeed (outcome: $DESIGN_STAMP)"
-            failed=1
-          fi
-          exit "$failed"
 
   changes:
     # Gate for the docker job: a full image build on every PR would be the
@@ -451,7 +425,7 @@ jobs:
       # The assertions live in scripts/container-smoke.sh so release.yml can
       # run the identical set against each architecture's pushed digest
       # (#223); actionlint's per-`run:` shellcheck stops at a workflow file, so
-      # actionlint.yml shellchecks the script whole.
+      # lint.yml shellchecks the script whole.
       - name: Serve behind the bearer gate with a mounted policy
         run: scripts/container-smoke.sh serve
       - name: Run as the nonroot uid the deployment docs pin
