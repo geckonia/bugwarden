@@ -57,7 +57,7 @@ jobs:
       - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/rust-checks@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -92,7 +92,7 @@ jobs:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust checks
-        uses: geckonia/shared-ci-actions/rust-checks@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/rust-checks@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -151,7 +151,7 @@ jobs:
       - name: Rust checks (beta)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/rust-checks@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -173,7 +173,7 @@ jobs:
       - name: cargo-deny
         # deny.toml's [graph] owns feature selection (all-features
         # there), so the shared action's all-features stays false.
-        uses: geckonia/shared-ci-actions/rust-deny@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/rust-deny@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
 
   rust-msrv:
     # Compile with the minimum supported Rust version (rust-version in
@@ -190,7 +190,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -231,7 +231,7 @@ jobs:
       # generator rides the extra check leg of the same rust-checks
       # call, same split as the rust job.
       - name: Rust checks (MSRV)
-        uses: geckonia/shared-ci-actions/rust-checks@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/rust-checks@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -263,7 +263,7 @@ jobs:
       # on a git diff or on untracked or ignored files in them, so
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
-      - uses: geckonia/shared-ci-actions/assets-drift@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+      - uses: geckonia/shared-ci-actions/assets-drift@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -299,7 +299,7 @@ jobs:
           persist-credentials: false
       - id: toolchain
         continue-on-error: true
-        uses: geckonia/shared-ci-actions/toolchain-drift@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+        uses: geckonia/shared-ci-actions/toolchain-drift@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
       - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
         id: design-stamp
         continue-on-error: true
@@ -437,7 +437,7 @@ jobs:
       # a release off restored build state, the same rule the
       # rust cache steps follow. The release build stays
       # hermetic and uncached in release.yml.
-      - uses: geckonia/shared-ci-actions/docker-build@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
+      - uses: geckonia/shared-ci-actions/docker-build@e508f76fe0cef4f561fbcf41616808a2924e00bb  # v3.0.0
         with:
           context: .
           platforms: linux/amd64
