@@ -121,7 +121,7 @@ jobs:
         # a timeout is not a survivor, and neither is allowed to hide the
         # other. It opens with per-file `--list` counts so the comments above
         # do not carry a number that drifts.
-        uses: geckonia/shared-ci-actions/mutants@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
+        uses: geckonia/shared-ci-actions/mutants@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # v3.0.0
         with:
           shard: ${{ matrix.shard }}
           shards: ${{ strategy.job-total }}
