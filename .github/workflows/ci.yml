@@ -46,6 +46,14 @@ jobs:
       # rustdoc warnings are not errors, so a broken link exits 0 without
       # RUSTDOCFLAGS. Escalated here, not in [workspace.lints]; private
       # items because most of this repo's prose is on them.
+      # --all-targets skips bins whose required-features are off, so the
+      # asset generator rides the extra clippy/doc legs of the same
+      # rust-checks call. Neither doc leg reaches main.rs: default
+      # target selection skips the `bugwarden` bin because it shares
+      # the lib's name, and --bins would collide on the lib's doc
+      # output path. main.rs stays human-reviewed.
+      # Fail-fast inside the shared check set, in its fixed order:
+      # fmt, clippy, extra clippy, doc, extra doc, test, doctest.
       - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
@@ -54,19 +62,8 @@ jobs:
           checks: fmt,clippy,doc,test,doctest
           fmt-args: --check
           clippy-args: --workspace --all-targets -- -D warnings
-      # --all-targets skips bins whose required-features are off, so the
-      # asset generator needs its own clippy/doc legs. Neither doc leg
-      # reaches main.rs: default target selection skips the `bugwarden`
-      # bin because it shares the lib's name, and --bins would collide on
-      # the lib's doc output path. main.rs stays human-reviewed.
-      - name: Rust checks (gen tool)
-        env:
-          RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
-        with:
-          checks: clippy,doc
-          clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
-          doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
+          extra-clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
+          extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
   rust-macos:
     # Portability check on macOS (Apple Silicon, aarch64-apple-darwin): build
@@ -154,13 +151,9 @@ jobs:
         with:
           checks: clippy,doc,test
           clippy-args: --workspace --all-targets -- -D warnings
-      - name: Rust checks (beta, gen tool)
-        env:
-          RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
-        with:
-          checks: doc
-          doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
+          # The generator doc leg rides the same call as the
+          # extra doc leg; beta carries no generator clippy leg.
+          extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
   rust-deny:
     # Dependency policy for the Rust workspace. Config: deny.toml
@@ -229,16 +222,13 @@ jobs:
       # dev-dependency otherwise passes here and only bites a contributor
       # on the MSRV when they run AGENTS.md's verification block.
       # --all-targets skips bins whose required-features are off, so the
-      # generator gets its own leg, same split as the rust job.
+      # generator rides the extra check leg of the same rust-checks
+      # call, same split as the rust job.
       - name: Rust checks (MSRV)
         uses: geckonia/shared-ci-actions/rust-checks@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
         with:
           checks: check
-      - name: Rust checks (MSRV, gen tool)
-        uses: geckonia/shared-ci-actions/rust-checks@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
-        with:
-          checks: check
-          check-args: -p bugwarden --features gen --all-targets --locked
+          extra-check-args: -p bugwarden --features gen --all-targets --locked
 
   rust-assets-drift:
     # Regenerate the committed man page + shell completions from the clap CLI
@@ -273,36 +263,36 @@ jobs:
           mode: in-place
 
   toolchain-drift:
-    # The image build stage never COPYs rust-toolchain.toml, so a base-image
-    # bump can move the container's rustc off the pinned channel with nothing
-    # failing. Deliberately not behind the `changes` paths filter: the check
-    # is two sed calls, and paths-filter would skip it on a tag push.
-    # release.yml carries its own copy gating the image push; this one is the
-    # required context that blocks the merge, so a bump is caught on the PR.
+    # Two drift checks on one runner, one checkout. The toolchain
+    # check: the image build stage never COPYs rust-toolchain.toml,
+    # so a base-image bump can move the container's rustc off the
+    # pinned channel with nothing failing. The design-stamp check:
+    # docs/DESIGN.md hard-stamps the pinned rmcp version in
+    # registry-path, macro-crate, git-tag and prose shapes --
+    # including one line that names the version with no `rmcp`
+    # token on it at all -- and #135 exists because a bump landed
+    # and they went stale. Deliberately not behind the `changes`
+    # paths filter: both checks are a few sed calls, and
+    # paths-filter would skip them on a tag push. release.yml
+    # carries its own toolchain-drift copy gating the image push;
+    # the design-stamp leg lives only here, where a docs stamp
+    # belongs. This job is the required context that blocks the
+    # merge, so a bump is caught on the PR.
+    # Both legs always run (continue-on-error) and the final step
+    # fails the job when either leg failed, so one red leg does
+    # not hide the other.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/toolchain-drift@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
-
-  design-stamp-drift:
-    # docs/DESIGN.md hard-stamps the pinned rmcp version in registry-path,
-    # macro-crate, git-tag and prose shapes -- including one line that names
-    # the version with no `rmcp` token on it at all -- and #135 exists because
-    # a bump landed and they went stale. A sibling job rather than a leg of
-    # toolchain-drift: that one has a deliberate twin in release.yml gating the
-    # image push, where a docs stamp has no business. Same reason it skips the
-    # `changes` filter: it is four one-line extractions, and paths-filter
-    # would skip it on a tag push.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
+      - id: toolchain
+        continue-on-error: true
+        uses: geckonia/shared-ci-actions/toolchain-drift@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
       - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
+        id: design-stamp
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -354,6 +344,14 @@ jobs:
             exit 1
           fi
           echo "in sync: docs/DESIGN.md stamps rmcp $lock, quotes requirement $quote"
+      - name: Both drift legs passed
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          DESIGN_STAMP: ${{ steps.design-stamp.outcome }}
+        run: |
+          set -euo pipefail
+          test "$TOOLCHAIN" = success
+          test "$DESIGN_STAMP" = success
 
   changes:
     # Gate for the docker job: a full image build on every PR would be the
