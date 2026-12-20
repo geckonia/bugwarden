@@ -423,14 +423,17 @@ jobs:
       # one platform: `load` refuses a multi-platform result
       # rather than silently picking a leg. Pull requests
       # restore the cache without writing a generation main
-      # cannot read. The release build stays hermetic and
-      # uncached in release.yml.
-      - uses: geckonia/shared-ci-actions/docker-build@50368889481ba1cbb9c70c4ba1773c7340cbdf5e  # v3.0.0
+      # cannot read. Tag runs restore nothing: they re-verify
+      # a release off restored build state, the same rule the
+      # rust cache steps follow. The release build stays
+      # hermetic and uncached in release.yml.
+      - uses: geckonia/shared-ci-actions/docker-build@e41a9f2f15b6ff306960dfc45d86b0e3d962cc63  # v3.0.0
         with:
           context: .
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}
           cache-scope: bugwarden
+          cache-restore: ${{ !startsWith(github.ref, 'refs/tags/') }}
           cache-save-if-main: "true"
           load: "true"
           push: "false"
