@@ -2,11 +2,11 @@
 name: mutants
 on:
   schedule:
-    # Weekly in its own slot: advisories has Mon 06:47 and codeql Wed 05:31,
-    # off the hour since the top of one is GitHub's most contended and
-    # most-dropped minute. Saturday because four jobs run for hours and would
-    # otherwise spend the account's concurrency while a PR waits on CI.
-    - cron: '19 4 * * 6'
+    # Weekly, Tuesday in the organisation stagger (one repository per
+    # night, shared-ci mutants template): scheduled mutants never stack
+    # across repositories. Off the hour since the top of one is GitHub's
+    # most contended and most-dropped minute.
+    - cron: '23 2 * * 2'
   workflow_dispatch:
 
 permissions:
@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   mutants:
-    # cargo-mutants over the guard policy engine and the binary's startup
-    # wiring (the scope below), weekly and NON-GATING. It does not replace the
+    # cargo-mutants over a rotating slice of the guard policy engine and
+    # the binary's startup wiring, weekly and NON-GATING. It does not replace the
     # hand-run discipline (#203), it catches lapses in it.
     #
     # NEVER a required status check; do not add it to branch protection. A run
@@ -45,27 +45,27 @@ jobs:
     # ceil(failing tests / cores) x 30s; that floor is sized in
     # .cargo/mutants.toml, not here.
     runs-on: ubuntu-latest
-    # Measured at 30-46s of incremental build plus 6-23s of tests per mutant on
-    # a 32-core box -- main.rs averaged 43s there, inside that band, so the
-    # startup scope costs no more per mutant than the guard one. Call it ~3 min
-    # on a 4-core runner. Doubled for margin -- a shard that outruns this has
-    # itself become the finding, including a run of hangs each paying the
-    # floor in .cargo/mutants.toml (ceil(largest harness / 4) x 30s). Unsharded
-    # the scope below does not fit GitHub's 360-minute ceiling, so the shards
-    # are load-bearing rather than a convenience. Live per-file counts are the
-    # shared mutants action's step summary, not this comment.
-    timeout-minutes: 240
+    # Budget (shared-ci mutants template): 8 shards at max-parallel 2,
+    # 12 mutants a shard, 45-minute shard budget inside this 60-minute
+    # job timeout: at most 96 mutants and 480 runner-minutes a week,
+    # holding two of the organisation's 20 hosted runners. At the
+    # measured ~80s per mutant on a 4-core runner a full shard is ~16
+    # minutes plus the baseline; a hang mutant pays the 720s floor in
+    # .cargo/mutants.toml, so two hangs still fit the budget and a shard
+    # of hangs trips it as budget-exceeded, which is the finding. Live
+    # per-file counts are the shared mutants action's step summary.
+    timeout-minutes: 60
     strategy:
       # A survivor in one shard must not cancel the rest: the run's value is
       # the whole picture, and shards share no state.
       fail-fast: false
+      # Two of the organisation's 20 runners; an uncapped matrix takes
+      # all of them and starves pull-request CI.
+      max-parallel: 2
       matrix:
         # 0-based, per cargo-mutants' k/n. The denominator is read back from
         # strategy.job-total, so this list is the only place to change it.
-        # Sixteen shards for ~1640 mutants: at the measured ~80 s per mutant
-        # on a 4-core runner each shard stays near two hours, inside the
-        # timeout below even with a timeout-floor mutant or two per shard.
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -78,7 +78,8 @@ jobs:
       # No Swatinem/rust-cache: its key is per-job, so this would write a second
       # multi-hundred-MB entry that evicts ci.yml's by LRU once the repo is over
       # quota -- what that job's save-if comment is about -- to save a few
-      # minutes on a job that runs for hours.
+      # minutes; the cache pool is 10 GB per repository and per-shard
+      # saves only evict entries pull-request CI restores.
       - name: Mutate
         # Scope lives in the files input below, not in .cargo/mutants.toml,
         # because it is a CI budget decision and not a property of the tree:
@@ -93,9 +94,10 @@ jobs:
         # this job saw none of them while its scope was guard.rs alone.
         # server.rs joined once the triage campaign had closed every one of
         # its survivors, audit.rs (155) once its own triage landed, and the
-        # rest below once the 2026-10-11 campaign closed them. One file per
-        # line in the files input. Grow this by adding shards, not by
-        # dropping the filter. Live counts are in the step summary.
+        # rest once the 2026-10-11 campaign closed them. That file set is
+        # the rotation pool: the files input names one slice of it sized
+        # to the 96-mutant weekly budget, rotated as slices go green.
+        # Live counts are in the step summary.
         # Per-file exclusion notes for the widened scope: otel.rs carries
         # the tier/variant/tag exclusions, policy.rs the glob-advance one,
         # client.rs none; the eight small files carry two
@@ -121,34 +123,25 @@ jobs:
         # a timeout is not a survivor, and neither is allowed to hide the
         # other. It opens with per-file `--list` counts so the comments above
         # do not carry a number that drifts.
-        uses: geckonia/shared-ci-actions/mutants@e2db4ab61373c63756fc66fa072197470f514301  # v2.0.0
+        uses: geckonia/shared-ci-actions/mutants@09736a5e5acd371cd7ddfba9cbc782ed0a0cc13d  # pre-v3.0.0 main
         with:
           shard: ${{ matrix.shard }}
           shards: ${{ strategy.job-total }}
+          max-shards: "8"
+          max-mutants: "12"
+          budget-minutes: "45"
+          cache: "false"
+          # Rotating slice from the pool above, sized to the budget at
+          # the scope mutant density; rotate as slices go green.
           files: |
-            crates/bugwarden-core/src/guard.rs
-            crates/bugwarden/src/main.rs
-            crates/bugwarden/src/server.rs
-            crates/bugwarden/src/server/vetted.rs
-            crates/bugwarden/src/audit.rs
-            crates/bugwarden/src/otel.rs
             crates/bugwarden-core/src/client.rs
-            crates/bugwarden-core/src/policy.rs
-            crates/bugwarden-core/src/custom_fields.rs
-            crates/bugwarden/src/config.rs
-            crates/bugwarden/src/http_auth.rs
-            crates/bugwarden/src/stdio.rs
-            crates/bugwarden/src/tracing_fields.rs
-            crates/bugwarden/src/http_session.rs
-            crates/bugwarden/src/panic_hook.rs
-            crates/bugwarden-core/src/quoted.rs
       - name: Archive mutants.out
         # always(): the failing runs are the interesting ones, and
         # mutants.out/log holds the per-mutant cargo output the step summary
-        # only counts. 30 days outlasts a holiday without accumulating forever.
+        # only counts. Seven days covers the weekly triage.
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: mutants-shard-${{ matrix.shard }}
           path: mutants.out
-          retention-days: 30
+          retention-days: 7
