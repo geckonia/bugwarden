@@ -965,8 +965,8 @@ async fn rmcps_handshake_and_notification_lines_are_cut_at_the_sink() {
     // one field name plus that field's value.
     for (needle, message_text, field) in [
         (
-            "Service initialized as server",
-            "Service initialized as server",
+            "Service started as server",
+            "Service started as server",
             " peer_info=",
         ),
         (
