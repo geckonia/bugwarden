@@ -62,8 +62,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-use tracing_subscriber::layer::Context as LayerContext;
 use tracing_subscriber::Layer;
+use tracing_subscriber::layer::Context as LayerContext;
 
 use crate::audit::{AuditEvent, AuditEventKind, AuditExport, ExportRefused};
 use crate::tracing_fields::CappedWriter;
@@ -569,12 +569,11 @@ fn audit_entry(event: &AuditEvent, line: &[u8]) -> LogEntry {
         // Correlation ids the client claimed; unauthenticated, exactly as
         // the audit record documents them. Anything that does not decode
         // to the two fixed widths is left off rather than exported wrong.
-        if let Some(ctx) = &call.trace {
-            if let (Some(t), Some(s)) =
+        if let Some(ctx) = &call.trace
+            && let (Some(t), Some(s)) =
                 (hex_bytes::<16>(&ctx.trace_id), hex_bytes::<8>(&ctx.span_id))
-            {
-                trace = Some((t, s));
-            }
+        {
+            trace = Some((t, s));
         }
     }
     LogEntry {
@@ -1647,9 +1646,11 @@ mod tests {
             .err()
             .expect("a bare authority is not a URL");
         assert!(format!("{err}").contains(ENDPOINT_VAR));
-        assert!(resolve(&env("https://c:4318"))
-            .expect("https resolves")
-            .is_some());
+        assert!(
+            resolve(&env("https://c:4318"))
+                .expect("https resolves")
+                .is_some()
+        );
     }
 
     #[test]

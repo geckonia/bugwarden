@@ -9,8 +9,8 @@
 //! `unavailable` marker carrying no upstream text, and that no error text
 //! contains the API key (I12).
 
-use bugwarden_core::client::{failure_info, BugzillaClient, FailureClass};
-use serde_json::{json, Value};
+use bugwarden_core::client::{BugzillaClient, FailureClass, failure_info};
+use serde_json::{Value, json};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

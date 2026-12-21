@@ -11,10 +11,10 @@ use std::hint::black_box;
 use bugwarden_core::guard::Guard;
 use bugwarden_core::policy::{BugMeta, Operation, Policy};
 use gungraun::{
-    library_benchmark, library_benchmark_group, main, Callgrind, EventKind, LibraryBenchmarkConfig,
+    Callgrind, EventKind, LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main,
 };
 use jiff::Timestamp;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const POLICY: &str = r#"
 default_action = "allow"

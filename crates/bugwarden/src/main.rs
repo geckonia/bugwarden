@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::Context;
 use bugwarden::audit::{
-    policy_hash_of, select_sinks, AuditConfig, AuditSink, AuditState, FailMode, SinkSelection,
-    TransportKind,
+    AuditConfig, AuditSink, AuditState, FailMode, SinkSelection, TransportKind, policy_hash_of,
+    select_sinks,
 };
 use bugwarden::http_auth::{self, HttpEnv};
 use bugwarden::http_session::AuditedSessionManager;
@@ -22,10 +22,10 @@ use bugwarden::{config, server};
 use bugwarden_core::quoted::QuotedError;
 use bugwarden_core::{guard::Guard, policy::Policy};
 use clap::Parser;
-use rmcp::{transport::streamable_http_server::StreamableHttpService, ServiceExt};
+use rmcp::{ServiceExt, transport::streamable_http_server::StreamableHttpService};
+use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::EnvFilter;
 
 use config::{Cli, Transport};
 
@@ -633,7 +633,7 @@ async fn flush_otel_and_exit(otel: Option<&Pipeline>) -> ! {
 /// shut down a healthy server instead of failing to stop a doomed one.
 #[cfg(unix)]
 fn shutdown_signal() -> impl std::future::Future<Output = ()> {
-    use tokio::signal::unix::{signal, Signal, SignalKind};
+    use tokio::signal::unix::{Signal, SignalKind, signal};
 
     fn arm(kind: SignalKind, name: &str) -> Option<Signal> {
         signal(kind)

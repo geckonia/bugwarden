@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
-use crate::client::{failure_info, BugzillaClient, FailureClass, CLASSIFY_FIELDS};
+use crate::client::{BugzillaClient, CLASSIFY_FIELDS, FailureClass, failure_info};
 use crate::custom_fields::CustomFieldKind;
 use crate::policy::{
     Access, BugMeta, Capability, IdentitySource, Operation, Policy, RULE_UNAVAILABLE,
@@ -731,10 +731,10 @@ impl Guard {
                 .into_iter()
                 .flatten()
             {
-                if let Some(field) = change.get("field_name").and_then(Value::as_str) {
-                    if field.starts_with("cf_") {
-                        out.insert(field.to_string());
-                    }
+                if let Some(field) = change.get("field_name").and_then(Value::as_str)
+                    && field.starts_with("cf_")
+                {
+                    out.insert(field.to_string());
                 }
             }
         }
@@ -975,10 +975,10 @@ impl Guard {
                 // piece names its leading digit run.
                 for piece in val.split(',') {
                     let end = piece.bytes().take_while(u8::is_ascii_digit).count();
-                    if let Ok(id) = piece[..end].parse::<u64>() {
-                        if id != 0 {
-                            out.insert(id);
-                        }
+                    if let Ok(id) = piece[..end].parse::<u64>()
+                        && id != 0
+                    {
+                        out.insert(id);
                     }
                 }
             }
@@ -1062,10 +1062,10 @@ impl Guard {
                     } else {
                         for piece in path.split(',') {
                             let end = piece.bytes().take_while(u8::is_ascii_digit).count();
-                            if let Ok(id) = piece[..end].parse::<u64>() {
-                                if id != 0 {
-                                    out.insert(id);
-                                }
+                            if let Ok(id) = piece[..end].parse::<u64>()
+                                && id != 0
+                            {
+                                out.insert(id);
                             }
                         }
                     }
@@ -1661,10 +1661,8 @@ fn normalize_create_request(requested: &mut Value) {
         }
         _ => false,
     };
-    if emptied {
-        if let Some(fields) = requested.as_object_mut() {
-            fields.remove("keywords");
-        }
+    if emptied && let Some(fields) = requested.as_object_mut() {
+        fields.remove("keywords");
     }
 }
 
@@ -3202,9 +3200,10 @@ products = ["NoView*"]
         let g = Guard {
             policy: Policy::default(),
         };
-        assert!(g
-            .attachment_gate(&json!({ "id": 7, "size": 10 }), false)
-            .is_some());
+        assert!(
+            g.attachment_gate(&json!({ "id": 7, "size": 10 }), false)
+                .is_some()
+        );
     }
 
     #[test]

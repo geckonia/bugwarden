@@ -17,27 +17,27 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use base64::{engine::general_purpose, Engine as _};
+use base64::{Engine as _, engine::general_purpose};
 use bugwarden_core::client::{
-    failure_info, with_upstream_stats, BugzillaClient, UpstreamStats, CLASSIFY_FIELDS,
+    BugzillaClient, CLASSIFY_FIELDS, UpstreamStats, failure_info, with_upstream_stats,
 };
 use bugwarden_core::custom_fields::{
-    candidate_ids, custom_links, CustomFieldKind, FieldTypeCache, LOOKUP_CHUNK,
+    CustomFieldKind, FieldTypeCache, LOOKUP_CHUNK, candidate_ids, custom_links,
 };
 use bugwarden_core::guard::{Guard, SearchRequest, SearchWindow};
 use bugwarden_core::policy::{Access, Action, Capability, IdentitySource, Policy};
 use bugwarden_core::quoted::QuotedError;
 use jiff::Timestamp;
 use rmcp::{
+    ErrorData as McpError, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::*,
     schemars,
     service::RequestContext,
     tool, tool_router,
     transport::streamable_http_server::StreamableHttpServerConfig,
-    ErrorData as McpError, RoleServer, ServerHandler,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::audit::{self, AuditCell, AuditState, FailMode, TransportKind, Verdict};
 use crate::config::{Cli, KeyCustody, Transport};
@@ -46,8 +46,8 @@ use crate::stdio::BoundedLines;
 use crate::tracing_fields::PARAM_VALUE_MAX_CHARS;
 
 use self::vetted::{
-    serve_unvetted_documented, serve_unvetted_text_documented, CommentWindow, GuardedUpdate,
-    UpdateWrite,
+    CommentWindow, GuardedUpdate, UpdateWrite, serve_unvetted_documented,
+    serve_unvetted_text_documented,
 };
 
 /// The MCP revisions this build actually implements, newest last.
@@ -2386,10 +2386,10 @@ fn qs_refuse_operand(operand: &str) -> Option<&'static str> {
         }
         return Some(QUICKSEARCH_SHORTCUT_REFUSAL);
     }
-    if let Some(first) = word.as_bytes().first() {
-        if matches!(first, b':' | b'@' | b'[' | b'!') {
-            return Some(QUICKSEARCH_SHORTCUT_REFUSAL);
-        }
+    if let Some(first) = word.as_bytes().first()
+        && matches!(first, b':' | b'@' | b'[' | b'!')
+    {
+        return Some(QUICKSEARCH_SHORTCUT_REFUSAL);
     }
     if let Some((pos, len)) = qs_find_operator(word, &mask) {
         let (field_part, _) = match (word.get(..pos), word.get(pos + len..)) {
@@ -2459,10 +2459,10 @@ fn qs_refuse_operand(operand: &str) -> Option<&'static str> {
                 continue;
             }
         }
-        if let Some(first) = core.as_bytes().first() {
-            if matches!(first, b'#' | b':' | b'@' | b'[' | b'!') {
-                return Some(QUICKSEARCH_SHORTCUT_REFUSAL);
-            }
+        if let Some(first) = core.as_bytes().first()
+            && matches!(first, b'#' | b':' | b'@' | b'[' | b'!')
+        {
+            return Some(QUICKSEARCH_SHORTCUT_REFUSAL);
         }
     }
     None
@@ -2520,10 +2520,10 @@ fn refuse_quicksearch_query(query: &str, status: &str) -> Option<&'static str> {
     if let Some(refusal) = qs_refuse_expr(query) {
         return Some(refusal);
     }
-    if !status.is_empty() {
-        if let Some(refusal) = qs_refuse_expr(status) {
-            return Some(refusal);
-        }
+    if !status.is_empty()
+        && let Some(refusal) = qs_refuse_expr(status)
+    {
+        return Some(refusal);
     }
     None
 }
@@ -3323,10 +3323,10 @@ fn portable_schema(node: &mut Value) {
     if obj.get("default") == Some(&Value::Null) {
         obj.remove("default");
     }
-    if let Some(format) = obj.get("format").and_then(Value::as_str) {
-        if !PORTABLE_FORMATS.contains(&format) {
-            obj.remove("format");
-        }
+    if let Some(format) = obj.get("format").and_then(Value::as_str)
+        && !PORTABLE_FORMATS.contains(&format)
+    {
+        obj.remove("format");
     }
     // Recursion arms: keep in lockstep with `schema_portability_error`.
     if let Some(properties) = obj.get_mut("properties").and_then(Value::as_object_mut) {
@@ -3344,10 +3344,10 @@ fn portable_schema(node: &mut Value) {
             other => portable_schema(other),
         }
     }
-    if let Some(additional) = obj.get_mut("additionalProperties") {
-        if additional.is_object() {
-            portable_schema(additional);
-        }
+    if let Some(additional) = obj.get_mut("additionalProperties")
+        && additional.is_object()
+    {
+        portable_schema(additional);
     }
     if let Some(patterns) = obj
         .get_mut("patternProperties")
@@ -5196,7 +5196,7 @@ impl BugWarden {
                         "bugzilla_products",
                         &e,
                         audit_cell(&ctx).as_deref(),
-                    ))
+                    ));
                 }
             };
             if ids.is_empty() {
@@ -5273,7 +5273,7 @@ impl BugWarden {
                 let v = match self.bz.bug_fields(&key, Some(name)).await {
                     Ok(v) => v,
                     Err(e) => {
-                        return Ok(read_refusal("bug_fields", &e, audit_cell(&ctx).as_deref()))
+                        return Ok(read_refusal("bug_fields", &e, audit_cell(&ctx).as_deref()));
                     }
                 };
                 match v
@@ -5285,7 +5285,7 @@ impl BugWarden {
                     None => {
                         return Ok(err_text(format!(
                             "Failed to fetch bug fields\nReason: no such field '{name}'"
-                        )))
+                        )));
                     }
                 }
             }
@@ -7317,12 +7317,12 @@ mod tests {
                 "{tool}: schema still advertises \"default\": null: {obj:?}"
             ));
         }
-        if let Some(format) = obj.get("format").and_then(Value::as_str) {
-            if !PORTABLE_FORMATS.contains(&format) {
-                return Some(format!(
-                    "{tool}: schema advertises non-portable format {format:?}: {obj:?}"
-                ));
-            }
+        if let Some(format) = obj.get("format").and_then(Value::as_str)
+            && !PORTABLE_FORMATS.contains(&format)
+        {
+            return Some(format!(
+                "{tool}: schema advertises non-portable format {format:?}: {obj:?}"
+            ));
         }
         for key in UNVISITED_SUBSCHEMA_KEYWORDS {
             if obj.contains_key(*key) {
@@ -7353,12 +7353,11 @@ mod tests {
                 }
             }
         }
-        if let Some(additional) = obj.get("additionalProperties") {
-            if additional.is_object() {
-                if let Some(err) = schema_portability_error(additional, tool) {
-                    return Some(err);
-                }
-            }
+        if let Some(additional) = obj.get("additionalProperties")
+            && additional.is_object()
+            && let Some(err) = schema_portability_error(additional, tool)
+        {
+            return Some(err);
         }
         if let Some(patterns) = obj.get("patternProperties").and_then(Value::as_object) {
             for schema in patterns.values() {
@@ -9181,8 +9180,8 @@ mod tests {
     // in-memory duplex transport against a wiremock Bugzilla.
 
     use crate::audit::{AuditConfig, AuditEvent, AuditEventKind, AuditSink};
-    use rmcp::service::{RoleClient, RunningService};
     use rmcp::ServiceExt as _;
+    use rmcp::service::{RoleClient, RunningService};
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -12522,12 +12521,12 @@ mod tests {
                 let after = &rest[at + needle.len()..];
                 let quote = after.find('"');
                 let close = after.find(')');
-                if let Some(q) = quote {
-                    if close.is_none_or(|c| q < c) {
-                        let body = &after[q + 1..];
-                        let end = body.find('"').expect("a hatch reason must close its quote");
-                        out.insert(&body[..end]);
-                    }
+                if let Some(q) = quote
+                    && close.is_none_or(|c| q < c)
+                {
+                    let body = &after[q + 1..];
+                    let end = body.find('"').expect("a hatch reason must close its quote");
+                    out.insert(&body[..end]);
                 }
                 rest = &after[1..];
             }

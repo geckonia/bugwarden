@@ -36,16 +36,16 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, ready};
 
 use rmcp::model::{
     ClientJsonRpcMessage, ClientRequest, DiscoverResult, ErrorData as McpError, GetMeta as _,
     ProtocolVersion, RequestId, ServerJsonRpcMessage, ServerResult,
 };
-use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::transport::Transport;
+use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::{RoleServer, ServerHandler as _};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -402,9 +402,9 @@ mod tests {
     use std::task::{Context, Poll};
     use std::time::Duration;
 
-    use rmcp::transport::async_rw::AsyncRwTransport;
-    use rmcp::transport::Transport as _;
     use rmcp::RoleServer;
+    use rmcp::transport::Transport as _;
+    use rmcp::transport::async_rw::AsyncRwTransport;
     use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, ReadBuf};
 
     use super::BoundedLines;
@@ -653,17 +653,17 @@ mod discover {
     use rmcp::model::{
         ClientJsonRpcMessage, ClientRequest, DiscoverResult, ProtocolVersion, ServerJsonRpcMessage,
     };
-    use rmcp::transport::async_rw::DEFAULT_MAX_LINE_LENGTH;
     use rmcp::transport::Transport as _;
+    use rmcp::transport::async_rw::DEFAULT_MAX_LINE_LENGTH;
     use rmcp::{RoleServer, ServerHandler as _, ServiceExt as _};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tokio::io::{
         AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream, ReadHalf, WriteHalf,
     };
 
     use super::{BoundedLines, DiscoverAnswering};
     use crate::pinned_cli::pinned;
-    use crate::server::{bugzilla_client, BugWarden, SUPPORTED_PROTOCOL_VERSIONS};
+    use crate::server::{BugWarden, SUPPORTED_PROTOCOL_VERSIONS, bugzilla_client};
 
     /// Bounded so a wrapper that swallows a frame fails rather than hanging
     /// the suite until CI's own timeout kills it.
@@ -1232,11 +1232,7 @@ mod discover {
             let sent = self.sent.clone();
             async move {
                 sent.lock().expect("sent lock poisoned").push(item);
-                if broken {
-                    Err(SendRefused)
-                } else {
-                    Ok(())
-                }
+                if broken { Err(SendRefused) } else { Ok(()) }
             }
         }
 
@@ -1397,9 +1393,11 @@ mod discover {
             SUPPORTED_PROTOCOL_VERSIONS
         );
         assert!(SUPPORTED_PROTOCOL_VERSIONS.contains(&ProtocolVersion::V_2026_07_28));
-        assert!(!SUPPORTED_PROTOCOL_VERSIONS
-            .iter()
-            .any(|version| version.as_str() == UNSERVED));
+        assert!(
+            !SUPPORTED_PROTOCOL_VERSIONS
+                .iter()
+                .any(|version| version.as_str() == UNSERVED)
+        );
     }
 
     #[tokio::test]

@@ -25,18 +25,18 @@
 //! implementation below.
 
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{HeaderValue, AUTHORIZATION, WWW_AUTHENTICATE};
-use axum::http::request::Parts;
 use axum::http::StatusCode;
+use axum::http::header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE};
+use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
-use rmcp::service::RequestContext;
 use rmcp::RoleServer;
+use rmcp::service::RequestContext;
 use subtle::ConstantTimeEq as _;
 
 use crate::config::Transport;
@@ -134,10 +134,13 @@ impl HttpEnv {
 
 /// One environment variable, with the empty string read as absence.
 fn env_token(var: &str) -> Option<String> {
-    match std::env::var(var) {
-        Ok(value) if !value.is_empty() => Some(value),
-        _ => None,
-    }
+    token_value(std::env::var(var).ok())
+}
+
+/// An emptied variable reads as absence: unit files clear a variable by
+/// emptying it, and the empty string must not parse as a token.
+fn token_value(value: Option<String>) -> Option<String> {
+    value.filter(|value| !value.is_empty())
 }
 
 /// What is wrong with a token the operator configured.
@@ -294,10 +297,10 @@ impl HttpAuth {
             .as_deref()
             .map(|raw| Token::parse(READ_TOKEN_VAR, raw))
             .transpose()?;
-        if let (Some(write), Some(read)) = (&write, &read) {
-            if write.is(read) {
-                return Err(AuthConfigError::IndistinguishableScopes);
-            }
+        if let (Some(write), Some(read)) = (&write, &read)
+            && write.is(read)
+        {
+            return Err(AuthConfigError::IndistinguishableScopes);
         }
         let mode = match (insecure, write.is_some(), read.is_some()) {
             (true, false, false) => AuthMode::Insecure,
@@ -551,15 +554,14 @@ mod tests {
     fn an_emptied_variable_counts_as_unset() {
         // Unit files clear a variable by emptying it; the empty string must
         // read as absence, or "cleared" parses as a token instead of
-        // refusing at startup. A probe name nothing else reads, so no other
-        // test can race this one.
-        const PROBE: &str = "BUGWARDEN_HTTP_TOKEN_PROBE_EMPTY_COUNTS_AS_UNSET";
-        std::env::set_var(PROBE, "");
-        assert_eq!(env_token(PROBE), None, "empty must read as absence");
-        std::env::set_var(PROBE, "x");
-        assert_eq!(env_token(PROBE), Some("x".to_owned()));
-        std::env::remove_var(PROBE);
-        assert_eq!(env_token(PROBE), None);
+        // refusing at startup.
+        assert_eq!(
+            token_value(Some(String::new())),
+            None,
+            "empty must read as absence"
+        );
+        assert_eq!(token_value(Some("x".to_owned())), Some("x".to_owned()));
+        assert_eq!(token_value(None), None);
     }
 
     #[test]

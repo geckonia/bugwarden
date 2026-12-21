@@ -33,9 +33,9 @@ use std::time::Duration;
 
 use bugwarden::otel::{OtelEnv, Pipeline};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::EnvFilter;
 
 /// Bodies posted to the collector, newest last.
 type Posted = Arc<Mutex<Vec<Vec<u8>>>>;

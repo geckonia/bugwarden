@@ -58,10 +58,10 @@ use bugwarden::server::{BugWarden, USER_AGENT, WRITE_TOOLS};
 use bugwarden_core::client::BugzillaClient;
 use bugwarden_core::guard::Guard;
 use bugwarden_core::policy::Policy;
+use rmcp::ServiceExt as _;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService};
-use rmcp::ServiceExt as _;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -258,22 +258,34 @@ async fn move_bug_checks_both_ends_and_keeps_refusals_uniform() {
         (
             "source denied",
             "[[rule]]\nname = \"source\"\naction = \"deny\"\n[rule.match]\nproducts = [\"openSUSE\"]\n",
-            "SUSE Linux", true, false, 200,
+            "SUSE Linux",
+            true,
+            false,
+            200,
         ),
         (
             "destination denied",
             "[[rule]]\nname = \"destination\"\naction = \"deny\"\noperations = [\"access\"]\n[rule.match]\ncomponents = [\"Basesystem\"]\n",
-            "SUSE Linux", true, false, 200,
+            "SUSE Linux",
+            true,
+            false,
+            200,
         ),
         (
             "destination groups unknown",
             "[[rule]]\nname = \"groups\"\naction = \"deny\"\n[rule.match]\ngroup_restricted = true\n",
-            "SUSE Linux", true, false, 200,
+            "SUSE Linux",
+            true,
+            false,
+            200,
         ),
         (
             "fields is not move",
             "[[rule]]\nname = \"fields\"\naction = \"restrict\"\ncapabilities = [\"fields\"]\n",
-            "SUSE Linux", true, false, 200,
+            "SUSE Linux",
+            true,
+            false,
+            200,
         ),
         ("source missing", "", "SUSE Linux", false, false, 200),
         ("noncanonical product", "", "Suse Linux", true, false, 200),
@@ -1066,7 +1078,7 @@ fn summary_of(result: &CallToolResult) -> Value {
 
 #[tokio::test]
 async fn download_attachment_windows_text_head_and_tail() {
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text: String = (1..=10).map(|i| format!("line{i}\n")).collect();
     mount_download(
@@ -1103,7 +1115,7 @@ async fn download_attachment_windows_text_head_and_tail() {
 
 #[tokio::test]
 async fn download_attachment_max_chars_alone_caps_the_full_text() {
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text = "hello world\nsecond line\n";
     mount_download(&mock, "text/plain", &general_purpose::STANDARD.encode(text)).await;
@@ -1128,7 +1140,7 @@ async fn download_attachment_max_chars_alone_caps_the_full_text() {
 
 #[tokio::test]
 async fn download_attachment_ignores_windowing_params_on_an_image() {
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let png = general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n");
     mount_download(&mock, "image/png", &png).await;
@@ -1159,7 +1171,7 @@ async fn download_attachment_ignores_windowing_params_on_an_image() {
 
 #[tokio::test]
 async fn download_attachment_ignores_windowing_params_on_a_binary() {
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let blob = general_purpose::STANDARD.encode(b"\x00\x01\x02\x03");
     mount_download(&mock, "application/octet-stream", &blob).await;
@@ -1243,7 +1255,7 @@ async fn download_attachment_denied_owner_stays_uniformly_denied() {
     // attachment denial, never the blob. cargo-mutants reaches this hole
     // by flipping the metadata gate's `allowed && assess_id != 0` to `||`,
     // which lets a denied-but-nonzero assessment through to the fetch.
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     mount_classify(&mock, world_readable_bug(7)).await;
     let data = general_purpose::STANDARD.encode("alpha\nbeta\ngamma\n");
@@ -1332,7 +1344,7 @@ async fn download_attachment_windowing_cannot_serve_an_over_cap_attachment() {
     // refuse, not serve one line of it. The metadata `size` lies (8 under a
     // 64-byte cap) so the refusal comes from the DECODED re-check — the last
     // gate before windowing, and the one windowing could have raced.
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text: String = (1..=20).map(|i| format!("secret line {i}\n")).collect();
     Mock::given(method("GET"))
@@ -1399,7 +1411,7 @@ async fn download_attachment_at_exactly_the_cap_is_served() {
     // the decoded re-check (`cap > 0` to `>=`, which caps the
     // uncapped, and `decoded_len > cap` to `>=`, which refuses the
     // exact fit).
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text = "x".repeat(64);
     let data = general_purpose::STANDARD.encode(&text);
@@ -1446,7 +1458,7 @@ async fn download_attachment_disabled_cap_serves_any_blob() {
     // `max_attachment_bytes = 0` disables the cap: with no cap there is
     // nothing to exceed. cargo-mutants reaches this hole by flipping
     // the `cap > 0` guard to `>=`, which caps the uncapped.
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text = "alpha\nbeta\ngamma\n";
     let data = general_purpose::STANDARD.encode(text);
@@ -1467,7 +1479,7 @@ async fn download_attachment_disabled_cap_serves_any_blob() {
 
 #[tokio::test]
 async fn download_attachment_without_windowing_params_keeps_the_blob_shape() {
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text = "alpha\nbeta\ngamma\n";
     let data = general_purpose::STANDARD.encode(text);

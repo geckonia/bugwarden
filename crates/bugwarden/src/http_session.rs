@@ -20,8 +20,8 @@ use std::sync::Arc;
 use futures_core::Stream;
 use rmcp::model::{ClientJsonRpcMessage, GetExtensions as _, ServerJsonRpcMessage};
 use rmcp::transport::streamable_http_server::session::{
-    local::{LocalSessionManager, LocalSessionManagerError},
     EventStore, RestoreOutcome, ServerSseMessage, SessionId, SessionManager,
+    local::{LocalSessionManager, LocalSessionManagerError},
 };
 
 /// The transport-minted session id, carried to the handler in the request
