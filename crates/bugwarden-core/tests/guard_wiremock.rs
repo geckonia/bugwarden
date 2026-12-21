@@ -912,6 +912,54 @@ async fn comment_privacy_needs_policy_and_request_opt_in() {
 }
 
 #[tokio::test]
+async fn get_bug_bodies_is_permissive_only_for_multiple_ids() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "bugs": [] })))
+        .mount(&server)
+        .await;
+
+    let bz = client(&server);
+    // A single body is a request-wide fetch: no permissive flag, so a
+    // fault for that one id stays an error rather than an absent body.
+    bz.get_bug_bodies(KEY, &[7]).await.unwrap();
+    // Multiple bodies may fault per id instead of failing the request.
+    bz.get_bug_bodies(KEY, &[7, 8]).await.unwrap();
+    // The plain fetch never asks for per-id faults, however many ids.
+    bz.get_bugs(KEY, &[7, 8], None).await.unwrap();
+
+    let reqs = server.received_requests().await.expect("recording enabled");
+    let seen: Vec<(String, Option<String>)> = reqs
+        .iter()
+        .filter(|r| r.method == Method::GET && r.url.path() == "/rest/bug")
+        .map(|r| {
+            let mut id = None;
+            let mut permissive = None;
+            for (key, value) in r.url.query_pairs() {
+                match key.as_ref() {
+                    "id" => id = Some(value.into_owned()),
+                    "permissive" => permissive = Some(value.into_owned()),
+                    _ => {}
+                }
+            }
+            (
+                id.expect("every /rest/bug request names its ids"),
+                permissive,
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("7".to_string(), None),
+            ("7,8".to_string(), Some("1".to_string())),
+            ("7,8".to_string(), None),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn client_error_mapping_uses_status_and_bugzilla_message() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
