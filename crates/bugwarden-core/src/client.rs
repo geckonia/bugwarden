@@ -849,7 +849,7 @@ impl BugzillaClient {
                     let wait = retry_wait(
                         self.retry_delays[(attempt - 1) as usize],
                         retry_after,
-                        jitter_seed(),
+                        jitter_seed(std::time::SystemTime::now()),
                     );
                     tracing::debug!(
                         method,
@@ -1186,10 +1186,11 @@ fn retry_wait(delay: Duration, retry_after: Option<Duration>, seed: u64) -> Dura
 }
 
 /// Jitter entropy from the clock: enough to decorrelate a fleet retrying
-/// the same throttled deployment, with no dependency spent on it.
-fn jitter_seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+/// the same throttled deployment, with no dependency spent on it. The
+/// instant is the caller's so the seed calculation is testable at known
+/// instants, independent of the host clock's resolution.
+fn jitter_seed(now: std::time::SystemTime) -> u64 {
+    now.duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::from(d.subsec_nanos()))
         .unwrap_or(0)
 }
@@ -1490,6 +1491,35 @@ mod tests {
         );
     }
 
+    /// Debug names the aggregate's markers and class info; Display joins
+    /// only the fixed markers. An empty Debug would leave an
+    /// all-endpoints failure indistinguishable in a log from no error.
+    #[test]
+    fn all_endpoints_failed_debug_and_display_name_the_markers_and_info() {
+        let err = AllEndpointsFailed {
+            markers: vec![
+                "/version: unavailable".to_string(),
+                "/field: unavailable".to_string(),
+            ],
+            info: FailureInfo {
+                class: FailureClass::RateLimited,
+                http_status: Some(429),
+                bugzilla_code: Some(900),
+            },
+        };
+        assert_eq!(
+            format!("{err:?}"),
+            "AllEndpointsFailed { markers: [\"/version: unavailable\", \
+             \"/field: unavailable\"], info: FailureInfo { class: RateLimited, \
+             http_status: Some(429), bugzilla_code: Some(900) } }"
+        );
+        assert_eq!(
+            err.to_string(),
+            "all bugzilla server-info endpoints failed: \
+             /version: unavailable; /field: unavailable"
+        );
+    }
+
     /// Only a 429 is a transient completed exchange. A 5xx can depend on
     /// what was asked for, so it — like every 4xx and every success — is
     /// returned after one attempt.
@@ -1568,6 +1598,47 @@ mod tests {
         ] {
             assert_eq!(class.max_attempts(), 1, "{class:?} must not retry");
         }
+    }
+
+    /// The log-field spelling of every class is fixed: warn lines and
+    /// aggregates key on these strings, so a renamed or blanked spelling
+    /// breaks log queries silently.
+    #[test]
+    fn failure_class_log_spellings_are_fixed() {
+        for (class, spelling) in [
+            (FailureClass::RateLimited, "rate_limited"),
+            (FailureClass::Timeout, "timeout"),
+            (FailureClass::Connect, "connect"),
+            (FailureClass::HttpClientError, "http_client_error"),
+            (FailureClass::HttpServerError, "http_server_error"),
+            (FailureClass::Transport, "transport"),
+            (FailureClass::Other, "other"),
+        ] {
+            assert_eq!(class.as_str(), spelling, "{class:?}");
+        }
+    }
+
+    /// The seed is the instant's sub-second nanoseconds, not a constant
+    /// and not a coarser unit: known instants pin the exact value, so
+    /// callers retrying together do not jitter in lockstep whatever the
+    /// host clock's resolution. An instant before the epoch seeds zero.
+    #[test]
+    fn jitter_seed_is_the_subsecond_nanoseconds_of_the_instant() {
+        let epoch = std::time::UNIX_EPOCH;
+        assert_eq!(
+            jitter_seed(epoch + Duration::new(1, 123_456_789)),
+            123_456_789
+        );
+        assert_eq!(
+            jitter_seed(epoch + Duration::new(2, 987_654_321)),
+            987_654_321
+        );
+        assert_eq!(
+            jitter_seed(epoch + Duration::new(3, 999_999_999)),
+            999_999_999
+        );
+        assert_eq!(jitter_seed(epoch), 0);
+        assert_eq!(jitter_seed(epoch - Duration::from_nanos(123_456_789)), 0);
     }
 
     /// The wait is the configured delay jittered within 80–120%, a zero
