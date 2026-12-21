@@ -33,11 +33,11 @@
 
 use std::fmt;
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use jiff::Timestamp;
 use serde_json::Value;
 
@@ -125,8 +125,7 @@ pub async fn with_upstream_stats<F: Future>(stats: Arc<UpstreamStats>, fut: F) -
 }
 
 /// Fields fetched for guard classification of a bug.
-pub const CLASSIFY_FIELDS: &str =
-    "id,summary,product,component,status,resolution,severity,priority,keywords,groups,whiteboard,creation_time,last_change_time,creator";
+pub const CLASSIFY_FIELDS: &str = "id,summary,product,component,status,resolution,severity,priority,keywords,groups,whiteboard,creation_time,last_change_time,creator";
 
 /// Bugzilla `new_since` timestamp format (UTC, second precision, `Z`
 /// suffix).

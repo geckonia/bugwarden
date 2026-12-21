@@ -9,13 +9,13 @@
 use std::sync::Arc;
 
 use bugwarden_core::client::{
-    failure_info, with_upstream_stats, BugzillaClient, BugzillaError, FailureClass, FailureInfo,
-    UpstreamStats,
+    BugzillaClient, BugzillaError, FailureClass, FailureInfo, UpstreamStats, failure_info,
+    with_upstream_stats,
 };
 use bugwarden_core::custom_fields::{CustomFieldKind, FieldTypeCache};
 use bugwarden_core::guard::{Guard, SearchRequest};
 use bugwarden_core::policy::{Access, Capability, Policy};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wiremock::http::Method;
 use wiremock::matchers::{method, path, query_param, query_param_contains};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -1258,7 +1258,9 @@ async fn quicksearch_window_pages_have_no_holes_when_bugs_are_hidden() {
     }
     assert_eq!(
         seen,
-        vec![1, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26]
+        vec![
+            1, 5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26
+        ]
     );
     for id in [2, 3, 4, 11, 12, 20] {
         assert!(!seen.contains(&id), "hidden bug {id} surfaced");

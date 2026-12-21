@@ -83,11 +83,11 @@ use std::net::SocketAddr;
 use std::process::Stdio;
 use std::time::Duration;
 
+use rmcp::ServiceExt as _;
 use rmcp::service::RoleClient;
 use rmcp::service::RunningService;
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::StreamableHttpClientTransport;
-use rmcp::ServiceExt as _;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -647,7 +647,7 @@ fn stdout_with_no_reader() -> Stdio {
 /// would hang until this file's budget, not fail.
 #[cfg(target_os = "linux")]
 fn stdin_from_pty() -> (Stdio, std::fs::File) {
-    use rustix::pty::{ioctl_tiocgptpeer, openpt, unlockpt, OpenptFlags};
+    use rustix::pty::{OpenptFlags, ioctl_tiocgptpeer, openpt, unlockpt};
 
     let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
     let master = openpt(flags).expect("the test host must provide a pty");
@@ -1131,7 +1131,9 @@ async fn stdio_a_pre_initialize_tool_call_never_logs_the_frame() {
             .get("error")
             .and_then(|error| error.get("message"))
             .and_then(|message| message.as_str()),
-        Some("request _meta is missing or has malformed required fields: io.modelcontextprotocol/protocolVersion, io.modelcontextprotocol/clientCapabilities"),
+        Some(
+            "request _meta is missing or has malformed required fields: io.modelcontextprotocol/protocolVersion, io.modelcontextprotocol/clientCapabilities"
+        ),
         "the refusal message is fixed text: {reply}"
     );
     assert!(

@@ -19,7 +19,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
 
-use crate::client::{failure_info, BugzillaClient};
+use crate::client::{BugzillaClient, failure_info};
 use crate::quoted::QuotedError;
 
 /// Bugzilla's `FIELD_TYPE_BUG_ID`.

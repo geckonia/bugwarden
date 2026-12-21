@@ -1289,28 +1289,28 @@ impl AuditSink {
         let (file, size) = match &cfg.path {
             None => (None, 0),
             Some(path) => {
-                if let Ok(meta) = std::fs::symlink_metadata(path) {
-                    if meta.file_type().is_symlink() {
-                        anyhow::bail!(
-                            "audit file {} is a symlink; refusing to follow it — point \
+                if let Ok(meta) = std::fs::symlink_metadata(path)
+                    && meta.file_type().is_symlink()
+                {
+                    anyhow::bail!(
+                        "audit file {} is a symlink; refusing to follow it — point \
                              `path` at a regular file in an operator-owned directory",
-                            path.display()
-                        );
-                    }
+                        path.display()
+                    );
                 }
-                if let Some(parent) = path.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        let mut builder = std::fs::DirBuilder::new();
-                        builder.recursive(true);
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::DirBuilderExt as _;
-                            builder.mode(0o700);
-                        }
-                        builder.create(parent).with_context(|| {
-                            format!("failed to create audit directory {}", parent.display())
-                        })?;
+                if let Some(parent) = path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    let mut builder = std::fs::DirBuilder::new();
+                    builder.recursive(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::DirBuilderExt as _;
+                        builder.mode(0o700);
                     }
+                    builder.create(parent).with_context(|| {
+                        format!("failed to create audit directory {}", parent.display())
+                    })?;
                 }
                 let file = open_live_file(path)
                     .with_context(|| format!("failed to open audit file {}", path.display()))?;
@@ -1650,10 +1650,10 @@ impl AuditSink {
         // draining, so this order cannot miss a loss moved
         // under us. The guarded count stays authoritative;
         // this only decides the gate.
-        if let Some(export) = &self.export {
-            if export.peek_lost() > 0 {
-                return true;
-            }
+        if let Some(export) = &self.export
+            && export.peek_lost() > 0
+        {
+            return true;
         }
         if self.failing_flag.load(std::sync::atomic::Ordering::SeqCst) {
             return true;
@@ -3824,8 +3824,8 @@ mod tests {
         // itself: that window sits inside the state lock and is too
         // narrow for a hammer to hit, so the order is pinned by
         // inspection plus the promptness test above.
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
 
         let dir = tempfile::tempdir().unwrap();
         let cfg = test_cfg(dir.path().join("audit.jsonl"));

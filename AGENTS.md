@@ -22,17 +22,19 @@ cargo deny check
 Use the toolchain pinned in `rust-toolchain.toml` (repo root, currently
 `1.100.1`). That pin, the `toolchain:` inputs in `.github/workflows/`, and
 the `FROM rust:` tag in the `Dockerfile` all name the same version and move
-together; `rust-msrv` (the MSRV) and `rust-beta` (`beta`) are the deliberate
-exceptions. An input only installs that toolchain and sets the rustup
-default, which `rust-toolchain.toml` outranks: a job compiles with the pin
-unless it also overrides the toml. Both exceptions do, via an exported
-`RUSTUP_TOOLCHAIN` plus an assert on `rustc --version`; anything else off
-the pin needs the same two parts or it silently re-tests the pin. The
-workspace MSRV is declared once in `Cargo.toml` (`rust-version = "1.88"`)
-and `rust-msrv` reads it from there; do not introduce APIs or dependencies
-which require a newer compiler without deliberately updating both the pin
-and the MSRV policy. CI and reproducible local checks use the committed
-`Cargo.lock`, so use `--locked` for verification.
+together; `rust-msrv` uses the workspace MSRV from `Cargo.toml`, which
+currently matches this pin, and `rust-beta` (`beta`) deliberately differs;
+both are deliberate exceptions in how they select their toolchain. An input
+only installs that toolchain and sets the rustup default, which
+`rust-toolchain.toml` outranks: a job compiles with the pin unless it also
+overrides the toml. Both exceptions do, via an exported `RUSTUP_TOOLCHAIN`
+plus an assert on `rustc --version`; anything else off the pin needs the
+same two parts or it silently re-tests the pin. The workspace MSRV is
+declared once in `Cargo.toml` (`rust-version = "1.100.1"`) and `rust-msrv`
+reads it from there; do not introduce APIs or dependencies which require a
+newer compiler without deliberately updating both the pin and the MSRV
+policy. CI and reproducible local checks use the committed `Cargo.lock`, so
+use `--locked` for verification.
 
 ## Workspace Architecture
 
@@ -111,7 +113,11 @@ are never a justification for undoing them.
 - Return errors with actionable context (`anyhow` with context in the
   core crate). Do not use `unwrap`, `expect`, or panics in recoverable
   production paths.
-- Keep `unsafe` forbidden. Do not weaken workspace lint configuration
+- Keep `unsafe` forbidden: the workspace lint is `forbid`, with no
+  `allow` anywhere. Edition 2024 makes `env::set_var` unsafe, so
+  real-environment test cases set variables on a child `Command` before
+  spawning (`tests/env_config.rs`, `tests/otel_env.rs`) rather than
+  mutating the test process. Do not weaken workspace lint configuration
   merely to silence a new warning.
 - Prefer small, focused functions and exhaustive `match` expressions for
   externally meaningful enums (`Capability`, `Action`, `Access`).

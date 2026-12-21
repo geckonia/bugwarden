@@ -12,7 +12,8 @@
 //!
 //! Not `std::env::remove_var`: libtest runs a binary's tests on parallel
 //! threads, so mutating the process environment races every other test in
-//! the binary (`tests/env_config.rs`).
+//! the binary; the real-environment cases in `tests/env_config.rs` set
+//! variables on a child `Command` instead.
 //!
 //! So clap fallbacks are all this drops, and every in-process test still
 //! runs in the developer's own environment. `http_proxy` and its seven

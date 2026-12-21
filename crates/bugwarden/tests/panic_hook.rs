@@ -27,9 +27,9 @@ use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use bugwarden::tracing_fields::CappedFields;
+use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::EnvFilter;
 
 /// Set by the parent on the child it spawns; its presence is the whole of
 /// what tells the two roles apart. Named for this file so an ambient value

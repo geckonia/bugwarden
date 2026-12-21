@@ -52,16 +52,16 @@ use bugwarden_core::policy::{Access, Capability};
 use bugwarden_core::quoted::QuotedError;
 use jiff::Timestamp;
 use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::audit::Verdict;
 
 use super::{
-    access_rule, assemble_bug_info, cap_comment_text, decode_attachment_text, decoded_len,
-    err_text, group_bugs, id_list_advisory, is_inline_image, is_windowable_text, note_code,
-    project_fields, read_failure_text, read_refusal, strip_comment_count, strip_detail_fields,
-    upstream_refusal, window_list, window_text, BugWarden, CallScope, DownloadAttachmentParams,
-    QuicksearchParams, SearchRequest, SearchWindow, UpstreamReach,
+    BugWarden, CallScope, DownloadAttachmentParams, QuicksearchParams, SearchRequest, SearchWindow,
+    UpstreamReach, access_rule, assemble_bug_info, cap_comment_text, decode_attachment_text,
+    decoded_len, err_text, group_bugs, id_list_advisory, is_inline_image, is_windowable_text,
+    note_code, project_fields, read_failure_text, read_refusal, strip_comment_count,
+    strip_detail_fields, upstream_refusal, window_list, window_text,
 };
 
 /// A tool result that has passed its guard pipeline, in the order the
@@ -572,10 +572,10 @@ impl BugWarden {
                 // The window closes over the scrubbed list (I14), so a
                 // dropped entry consumes no slot and names nothing.
                 let (shown, omitted) = window_list(entries, head, tail);
-                if omitted > 0 {
-                    if let Some(cell) = scope.audit() {
-                        cell.note_redacted_client_window("history_window");
-                    }
+                if omitted > 0
+                    && let Some(cell) = scope.audit()
+                {
+                    cell.note_redacted_client_window("history_window");
                 }
                 let shown_len = shown.len();
                 serve(Vetted::json(json!({
@@ -684,10 +684,10 @@ impl BugWarden {
         let capped = window
             .max_comment_chars
             .is_some_and(|cap| cap_comment_text(&mut comments, cap));
-        if omitted > 0 || capped {
-            if let Some(cell) = scope.audit() {
-                cell.note_redacted_client_window("comments_window");
-            }
+        if (omitted > 0 || capped)
+            && let Some(cell) = scope.audit()
+        {
+            cell.note_redacted_client_window("comments_window");
         }
         let shown = comments.len();
         serve(Vetted::json(json!({
@@ -1070,10 +1070,10 @@ impl BugWarden {
         };
         let content = match windowed {
             Some(window) => {
-                if window.cut_anything() {
-                    if let Some(cell) = scope.audit() {
-                        cell.note_redacted_client_window("attachment_window");
-                    }
+                if window.cut_anything()
+                    && let Some(cell) = scope.audit()
+                {
+                    cell.note_redacted_client_window("attachment_window");
                 }
                 summary["truncation"] = json!({
                     "total_lines": window.total_lines,

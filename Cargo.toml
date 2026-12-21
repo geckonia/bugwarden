@@ -1,6 +1,6 @@
 # Virtual workspace manifest — the sources live under crates/.
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/bugwarden-core",
     "crates/bugwarden",
@@ -8,11 +8,11 @@ members = [
 
 [workspace.package]
 version = "0.9.0"
-edition = "2021"
+edition = "2024"
 license = "Apache-2.0"
 authors = ["Martin Pluskal <martin@pluskal.org>"]
 repository = "https://github.com/geckonia/bugwarden"
-rust-version = "1.88"
+rust-version = "1.100.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

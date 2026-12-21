@@ -21,10 +21,10 @@ use bugwarden::server::{BugWarden, USER_AGENT};
 use bugwarden_core::client::BugzillaClient;
 use bugwarden_core::guard::Guard;
 use bugwarden_core::policy::Policy;
+use rmcp::ServiceExt as _;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService};
-use rmcp::ServiceExt as _;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1802,7 +1802,7 @@ async fn download_attachment_windowing_that_cuts_records_the_redaction() {
     // Twenty lines windowed to three: content was removed, so the record
     // must name the projection that did it — the same bar the summary_view
     // note is held to.
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     let text: String = (1..=20).map(|i| format!("log line {i}\n")).collect();
     mount_windowed_attachment(&mock, &general_purpose::STANDARD.encode(&text)).await;
@@ -1839,7 +1839,7 @@ async fn download_attachment_windowing_that_cuts_nothing_records_no_redaction() 
     // Params present but the window covers the whole text: the note must
     // stay silent, or every windowed-but-intact download would read as a
     // filtered serve.
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     let mock = MockServer::start().await;
     mount_windowed_attachment(&mock, &general_purpose::STANDARD.encode("alpha\nbeta\n")).await;
     let audited = audited_client_for("", &mock, "test-key").await;

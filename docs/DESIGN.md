@@ -4833,9 +4833,11 @@ wired, `server.rs` and `main.rs` are the reference.
   listing carries no write tools.
 - Configuration tests (crates/bugwarden/tests/env_config.rs, the REAL
   process environment): every flag is settable from the environment, which
-  is what a container deployment configures through (#31/#32). ONE test by
-  construction — it mutates process-global state, which is safe only while
-  no other thread reads it, so the file holds exactly one and says so. It
+  is what a container deployment configures through (#31/#32). Each case
+  runs in a child process whose variables the parent sets or removes on
+  the `Command` before spawning: edition 2024 makes in-process `set_var`
+  unsafe and the workspace forbids `unsafe`, and one test in a binary
+  would not make the process single-threaded anyway. It
   pins `MCP_ALLOWED_HOSTS` carrying a comma-separated list into separate
   trimmed entries, a space-containing value (`a b.example`) staying one
   unparsable entry rather than two hosts, an empty value reading as unset
@@ -5259,8 +5261,8 @@ wired, `server.rs` and `main.rs` are the reference.
    `WRITE_TOOLS` is additionally pinned against every tool's own
    `read_only_hint` annotation, so the read scope cannot drift from what
    clients are told; `HttpEnv::is_empty` needs both slots empty (each
-   single-token row pinned), an emptied variable reads as unset through a
-   probe name nothing else reads, the four `AuthMode` display strings are
+   single-token row pinned), an emptied variable reads as unset
+   (`token_value`), the four `AuthMode` display strings are
    pinned verbatim, the first refusal logs `refused=1` (the `*1` the
    bounded-log row still passes with), and the stdio ignore note fires on
    exactly the rows where a token or the insecure flag was ignored while
@@ -5463,8 +5465,9 @@ wired, `server.rs` and `main.rs` are the reference.
   fallbacks, bridge bookkeeping omission, the batch-size constant,
   Debug redaction, backoff span, healthy states, wall-clock plausibility,
   and peek/take loss-counter visibility; the cleared-var
-  row lives in its own single-test binary, since process-environment
-  mutation races any concurrent reader in a shared binary.
+  row runs in a child process with the variables set on the `Command`
+  before spawning, since in-process mutation is unsafe under edition
+  2024 and the workspace forbids `unsafe`.
 - CI: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace --locked`, `cargo deny check`, plus
   `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items --locked`

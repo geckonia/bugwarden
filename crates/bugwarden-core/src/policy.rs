@@ -1375,14 +1375,18 @@ mod tests {
     #[test]
     fn empty_matcher_matches_everything() {
         assert!(Matcher::default().evaluate(&meta(), now()).is_yes());
-        assert!(Matcher::default()
-            .evaluate(&BugMeta::default(), now())
-            .is_yes());
+        assert!(
+            Matcher::default()
+                .evaluate(&BugMeta::default(), now())
+                .is_yes()
+        );
         // A catch-all stays a catch-all in an allow rule: with no criteria
         // there is nothing for unknown metadata to resolve.
-        assert!(Matcher::default()
-            .evaluate(&BugMeta::default(), now())
-            .is_yes());
+        assert!(
+            Matcher::default()
+                .evaluate(&BugMeta::default(), now())
+                .is_yes()
+        );
     }
 
     #[test]
@@ -2480,9 +2484,11 @@ products = ["SUSE*"]
         }
         // With the relationship known and negative, the rule is a definitive
         // No and the default allows.
-        assert!(deny_rule
-            .classify(&known_foreign, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            deny_rule
+                .classify(&known_foreign, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
 
         // The granting side of the same coin: a restrict rule under a
         // denying default may neither grant on an unresolved identity nor
@@ -2502,9 +2508,11 @@ products = ["SUSE*"]
             created_by_me: Some(true),
             ..meta()
         };
-        assert!(restrict_rule
-            .classify(&known_mine, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            restrict_rule
+                .classify(&known_mine, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -2513,40 +2521,48 @@ products = ["SUSE*"]
         // this is what keeps whoami at zero calls for every pre-identity
         // policy.
         assert!(!Policy::default().needs_identity());
-        assert!(!Policy::from_toml_str(concat!(
-            "[[rule]]\nname = \"embargo\"\naction = \"deny\"\n",
-            "[rule.match]\ngroups = [\"*security*\"]\n",
-        ))
-        .unwrap()
-        .needs_identity());
+        assert!(
+            !Policy::from_toml_str(concat!(
+                "[[rule]]\nname = \"embargo\"\naction = \"deny\"\n",
+                "[rule.match]\ngroups = [\"*security*\"]\n",
+            ))
+            .unwrap()
+            .needs_identity()
+        );
 
         // An unscoped identity rule covers access: identity needed.
-        assert!(Policy::from_toml_str(concat!(
-            "[[rule]]\nname = \"mine\"\naction = \"deny\"\n",
-            "[rule.match]\ncreated_by_me = true\n",
-        ))
-        .unwrap()
-        .needs_identity());
+        assert!(
+            Policy::from_toml_str(concat!(
+                "[[rule]]\nname = \"mine\"\naction = \"deny\"\n",
+                "[rule.match]\ncreated_by_me = true\n",
+            ))
+            .unwrap()
+            .needs_identity()
+        );
 
         // Explicitly access-scoped: identity needed.
-        assert!(Policy::from_toml_str(concat!(
-            "default_action = \"deny\"\n",
-            "[[rule]]\nname = \"mine\"\naction = \"restrict\"\n",
-            "capabilities = [\"read\"]\noperations = [\"access\"]\n",
-            "[rule.match]\ncreated_by_me = true\n",
-        ))
-        .unwrap()
-        .needs_identity());
+        assert!(
+            Policy::from_toml_str(concat!(
+                "default_action = \"deny\"\n",
+                "[[rule]]\nname = \"mine\"\naction = \"restrict\"\n",
+                "capabilities = [\"read\"]\noperations = [\"access\"]\n",
+                "[rule.match]\ncreated_by_me = true\n",
+            ))
+            .unwrap()
+            .needs_identity()
+        );
 
         // A create-scoped-ONLY identity rule never needs identity: the
         // create gate forces created_by_me without any lookup.
-        assert!(!Policy::from_toml_str(concat!(
-            "[[rule]]\nname = \"no-self-filing\"\naction = \"deny\"\n",
-            "operations = [\"create\"]\n",
-            "[rule.match]\ncreated_by_me = true\n",
-        ))
-        .unwrap()
-        .needs_identity());
+        assert!(
+            !Policy::from_toml_str(concat!(
+                "[[rule]]\nname = \"no-self-filing\"\naction = \"deny\"\n",
+                "operations = [\"create\"]\n",
+                "[rule.match]\ncreated_by_me = true\n",
+            ))
+            .unwrap()
+            .needs_identity()
+        );
     }
 
     // ---------- global.identity_source / identity_login ----------
@@ -2881,9 +2897,10 @@ groups = ["*security*", "*embargo*"]
             other => panic!("embargoed bug must be denied, got {other:?}"),
         }
         // Without the group the default allows.
-        assert!(p
-            .classify(&meta(), now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&meta(), now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -2896,9 +2913,10 @@ groups = ["*security*", "*embargo*"]
             other => panic!("young bug must be denied, got {other:?}"),
         }
         bug.creation_time = Some(t("2025-01-01T00:00:00Z")); // over a year old
-        assert!(p
-            .classify(&bug, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&bug, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -2911,9 +2929,11 @@ groups = ["*security*", "*embargo*"]
             other => panic!("unknown age must be denied under an age gate (I4), got {other:?}"),
         }
         // With the gate disabled a missing creation_time is fine.
-        assert!(Policy::default()
-            .classify(&bug, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            Policy::default()
+                .classify(&bug, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -2922,9 +2942,10 @@ groups = ["*security*", "*embargo*"]
         let mut bug = meta();
         // Exactly 7 days old => age requirement met => allowed.
         bug.creation_time = Some(t("2026-01-08T12:00:00Z"));
-        assert!(p
-            .classify(&bug, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&bug, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
         // One second younger => denied.
         bug.creation_time = Some(t("2026-01-08T12:00:01Z"));
         assert!(matches!(
@@ -2989,14 +3010,16 @@ younger_than_days = 14
         assert!(!access.allows(Capability::Read));
         // Old bug falls through to default allow.
         bug.creation_time = Some(t("2025-06-01T00:00:00Z"));
-        assert!(p
-            .classify(&bug, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&bug, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
         // Unknown age is treated as young (fail closed).
         bug.creation_time = None;
-        assert!(!p
-            .classify(&bug, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            !p.classify(&bug, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -3168,9 +3191,11 @@ capabilities = ["summary", "create", "attach", "move"]
             allow_rule.classify(&unreadable, now(), Operation::Access),
             Access::Denied { .. }
         ));
-        assert!(allow_rule
-            .classify(&known_fresh, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            allow_rule
+                .classify(&known_fresh, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
 
         // The case a permissive default would hide: under `deny`, a restrict
         // rule is the only thing granting anything at all.
@@ -3185,9 +3210,11 @@ capabilities = ["summary", "create", "attach", "move"]
             restrict_rule.classify(&unreadable, now(), Operation::Access),
             Access::Denied { .. }
         ));
-        assert!(restrict_rule
-            .classify(&known_fresh, now(), Operation::Access)
-            .allows(Capability::Summary));
+        assert!(
+            restrict_rule
+                .classify(&known_fresh, now(), Operation::Access)
+                .allows(Capability::Summary)
+        );
     }
 
     #[test]
@@ -3241,9 +3268,10 @@ capabilities = ["summary", "create", "attach", "move"]
             whiteboard: None,
             ..meta()
         };
-        assert!(p
-            .classify(&no_whiteboard, now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&no_whiteboard, now(), Operation::Access)
+                .allows(Capability::Read)
+        );
     }
 
     #[test]
@@ -3311,9 +3339,10 @@ capabilities = ["summary", "create", "attach", "move"]
         ))
         .unwrap();
         // For access the rule matches and grants read.
-        assert!(p
-            .classify(&meta(), now(), Operation::Access)
-            .allows(Capability::Read));
+        assert!(
+            p.classify(&meta(), now(), Operation::Access)
+                .allows(Capability::Read)
+        );
         // For create it is skipped and the denying default decides.
         match p.classify(&meta(), now(), Operation::Create) {
             Access::Denied { rule } => assert_eq!(rule, "default"),

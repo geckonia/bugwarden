@@ -32,7 +32,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use bugwarden::server::WRITE_TOOLS;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 

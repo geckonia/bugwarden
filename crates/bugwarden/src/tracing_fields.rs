@@ -60,8 +60,8 @@ use std::fmt::Write as _;
 
 use tracing::field::{Field, Visit};
 use tracing_subscriber::field::RecordFields;
-use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::FormatFields;
+use tracing_subscriber::fmt::format::Writer;
 
 /// The one bound every client-chosen string in this process answers to:
 /// 1024 characters.
@@ -323,9 +323,9 @@ impl fmt::Debug for Unquoted<'_> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
+    use tracing_subscriber::Layer;
     use tracing_subscriber::fmt::format::DefaultFields;
     use tracing_subscriber::layer::{Context, SubscriberExt as _};
-    use tracing_subscriber::Layer;
 
     use super::*;
 
