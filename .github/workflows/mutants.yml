@@ -30,11 +30,13 @@ jobs:
     # is hours and its timeouts need a human who knows what the suite is meant
     # to pin, so requiring it would either block merges on infrastructure noise
     # or get its scope pared back until it means nothing. Same shape and the
-    # same limits as advisories.yml: surfacing is GitHub's failed-run email to
-    # the repo owner, nothing pages, and crons stop after 60 days of repository
+    # same limits as advisories.yml: surfacing is the report job's tracking
+    # issue on scheduled runs, nothing pages, and crons stop after 60 days of repository
     # inactivity, so silence is not proof. Being scheduled it is also inert
     # until it reaches the default branch -- the PR adding it cannot exercise
-    # it, only a workflow_dispatch afterwards can.
+    # it, and a workflow_dispatch afterwards exercises only the shards and
+    # their uploads: the report job and its tracking issue run on schedule
+    # events alone, so that path still needs a scheduled run.
     #
     # Not the --in-diff-on-pull_request job #203 offers as the alternative.
     # That works, but the cost is unbounded on a diff into server.rs: minutes
@@ -49,7 +51,8 @@ jobs:
     runs-on: ubuntu-latest
     # Budget (shared-ci mutants template): 8 shards at max-parallel 2,
     # 12 mutants a shard, 45-minute shard budget inside this 60-minute
-    # job timeout: at most 96 mutants and 480 runner-minutes a week,
+    # job timeout, plus the report job at up to 10 minutes: at most
+    # 96 mutants and 490 runner-minutes a week,
     # holding two of the organisation's 20 hosted runners. At the
     # measured ~80s per mutant on a 4-core runner a full shard is ~16
     # minutes plus the baseline; a hang mutant pays the 720s floor in
@@ -57,6 +60,8 @@ jobs:
     # of hangs trips it as budget-exceeded, which is the finding. Live
     # per-file counts are the shared mutants action's step summary.
     timeout-minutes: 60
+    permissions:
+      contents: read
     strategy:
       # A survivor in one shard must not cancel the rest: the run's value is
       # the whole picture, and shards share no state.
@@ -65,8 +70,10 @@ jobs:
       # all of them and starves pull-request CI.
       max-parallel: 2
       matrix:
-        # 0-based, per cargo-mutants' k/n. The denominator is read back from
-        # strategy.job-total, so this list is the only place to change it.
+        # 0-based, per cargo-mutants' k/n. The mutants shards input reads
+        # this list back from strategy.job-total; the one coupled literal
+        # left is the report job's MUTANTS_REPORT_EXPECTED_SHARDS, which
+        # must agree with this list.
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -82,7 +89,8 @@ jobs:
       # quota -- what that job's save-if comment is about -- to save a few
       # minutes; the cache pool is 10 GB per repository and per-shard
       # saves only evict entries pull-request CI restores.
-      - name: Mutate
+      - id: mutants
+        name: Mutate
         # Scope lives in the files input below, not in .cargo/mutants.toml,
         # because it is a CI budget decision and not a property of the tree:
         # a hand-run must stay free to point anywhere. The workspace holds
@@ -97,9 +105,13 @@ jobs:
         # server.rs joined once the triage campaign had closed every one of
         # its survivors, audit.rs (155) once its own triage landed, and the
         # rest once the 2026-10-11 campaign closed them. That file set is
-        # the rotation pool: the files input names one slice of it sized
-        # to the 96-mutant weekly budget, rotated as slices go green.
-        # Live counts are in the step summary.
+        # the rotation pool; the files input names client.rs alone (134
+        # mutants, over the 96-mutant weekly budget), and rotate-slice
+        # runs a rotating window of it -- virtual shards of at most 12,
+        # eight a run keyed on the workflow run number -- so the file is
+        # covered over successive weeks instead of failing the cap. The
+        # pool is not widened: one oversized file already fills every
+        # window. Live counts are in the step summary.
         # Per-file exclusion notes for the widened scope: otel.rs carries
         # the tier/variant/tag exclusions, policy.rs the glob-advance one,
         # client.rs none; the eight small files carry two
@@ -125,25 +137,96 @@ jobs:
         # a timeout is not a survivor, and neither is allowed to hide the
         # other. It opens with per-file `--list` counts so the comments above
         # do not carry a number that drifts.
-        uses: geckonia/shared-ci-actions/mutants@55efb4b971f8605a0f4c5ace31e8047db73d1eaa # v3.0.0
+        uses: geckonia/shared-ci-actions/mutants@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
         with:
           shard: ${{ matrix.shard }}
           shards: ${{ strategy.job-total }}
           max-shards: "8"
           max-mutants: "12"
           budget-minutes: "45"
+          rotate-slice: "true"
+          rotation: ${{ github.run_number }}
           cache: "false"
-          # Rotating slice from the pool above, sized to the budget at
-          # the scope mutant density; rotate as slices go green.
+          # Scope pool, one file per line, sized well over the 8 x 12
+          # budget so each run's rotating window fills it.
           files: |
             crates/bugwarden-core/src/client.rs
-      - name: Archive mutants.out
-        # always(): the failing runs are the interesting ones, and
-        # mutants.out/log holds the per-mutant cargo output the step summary
-        # only counts. Seven days covers the weekly triage.
+      - name: Write shard counts
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+          CAUGHT: ${{ steps.mutants.outputs.caught }}
+          MISSED: ${{ steps.mutants.outputs.missed }}
+          TIMEOUT: ${{ steps.mutants.outputs.timeout }}
+          UNVIABLE: ${{ steps.mutants.outputs.unviable }}
+          RESULT: ${{ steps.mutants.outputs.result }}
+          # The applied rotation and window, empty when the
+          # whole scope ran: the counts then carry neither
+          # line and are never read as a slice.
+          ROTATION: ${{ steps.mutants.outputs.rotation }}
+          WINDOW: ${{ steps.mutants.outputs.window }}
+        run: |
+          {
+            printf 'caught=%s\nmissed=%s\ntimeout=%s\nunviable=%s\nresult=%s\n' \
+              "$CAUGHT" "$MISSED" "$TIMEOUT" "$UNVIABLE" "$RESULT"
+            if [ -n "$ROTATION" ]; then
+              printf 'rotation=%s\nwindow=%s\n' "$ROTATION" "$WINDOW"
+            fi
+          } >"mutants-counts-$SHARD.txt"
+      - name: Upload shard counts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: mutants-shard-${{ matrix.shard }}
-          path: mutants.out
+          name: mutants-counts-${{ matrix.shard }}
+          path: mutants-counts-${{ matrix.shard }}.txt
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
+      - name: Archive mutants.out
+        # always(): the failing runs are the interesting ones, and
+        # mutants.out/log holds the per-mutant cargo output the step summary
+        # only counts. Seven days covers the weekly triage. A shard stopped
+        # by a cap before running writes no mutants.out.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutants-out-${{ matrix.shard }}
+          path: mutants.out
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    if: always() && github.event_name == 'schedule'
+    needs: mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: geckonia/shared-ci-actions
+          ref: 263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+          path: .shared-ci-actions
+          persist-credentials: false
+      - name: Download shard counts
+        # Missing artifacts are report input: the script
+        # reports unavailable counts as a failing run.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mutants-counts-*
+          path: mutants-counts
+          merge-multiple: true
+      - name: Report scheduled mutants result
+        env:
+          MUTANTS_REPORT_EVENT: ${{ github.event_name }}
+          MUTANTS_REPORT_NEEDS_RESULT: ${{ needs.mutants.result }}
+          MUTANTS_REPORT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MUTANTS_REPORT_RUN_ATTEMPT: ${{ github.run_attempt }}
+          MUTANTS_REPORT_REPOSITORY: ${{ github.repository }}
+          MUTANTS_REPORT_COUNTS_DIR: mutants-counts
+          MUTANTS_REPORT_EXPECTED_SHARDS: "8"
+          GH_TOKEN: ${{ github.token }}
+        run: bash .shared-ci-actions/mutants/report.sh
