@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - id: version
-        uses: geckonia/shared-ci-actions/check-version@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/check-version@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           token: ${{ github.token }}
           repository: ${{ github.repository }}
@@ -120,7 +120,7 @@ jobs:
 
       - name: Package release artifact
         id: package
-        uses: geckonia/shared-ci-actions/release-package@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/release-package@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           name: bugwarden
           version: ${{ needs.check-version.outputs.version }}
@@ -323,7 +323,7 @@ jobs:
         # publishes a partial release. Checksums run before
         # signing and publishing, in that order, so a failure
         # leaves nothing published.
-        uses: geckonia/shared-ci-actions/release-checksums@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/release-checksums@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           expected-count: "4"
           extra-assets: |
@@ -334,7 +334,7 @@ jobs:
         # per-asset .sha256 files and SHA256SUMS included,
         # carries an .asc beside it, and a missing key or
         # passphrase fails the tag with nothing published.
-        uses: geckonia/shared-ci-actions/sign-artifacts@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/sign-artifacts@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
@@ -351,7 +351,7 @@ jobs:
         # as a pre-release and never becomes Latest. The public
         # key is a repository variable, not a secret: signatures
         # verify against it before anything mutates.
-        uses: geckonia/shared-ci-actions/release-publish@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/release-publish@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           token: ${{ github.token }}
           tag: ${{ github.ref_name }}
@@ -380,7 +380,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/toolchain-drift@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+      - uses: geckonia/shared-ci-actions/toolchain-drift@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
 
   container:
     # Native runners per architecture: an emulated aws-lc-sys compile under
@@ -753,7 +753,7 @@ jobs:
       - name: Publish crates
         # bugwarden-core first: the binary crate resolves its dependency
         # from the index and cannot even be packaged before core is there.
-        uses: geckonia/shared-ci-actions/crates-publish@263a3d581834c92ecdb61b7ab3e81bcb6a53c310 # v3.1.0
+        uses: geckonia/shared-ci-actions/crates-publish@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
         with:
           crates: |
             bugwarden-core
