@@ -12,7 +12,7 @@
 #
 #   IMAGE        image to run — a local tag, or a ghcr.io/...@sha256: ref
 #   CTR          name for the served container (`ca` also uses "$CTR-ca")
-#   RUNNER_TEMP  scratch: the policy bind mount, the bearer token, a rootfs tar
+#   RUNNER_TEMP  scratch: the policy bind mount, the bearer token, the CA bundle
 set -euo pipefail
 
 : "${IMAGE:?IMAGE must name the image to smoke}"
@@ -92,11 +92,10 @@ smoke_serve() {
 }
 
 smoke_uid() {
-  # The number, not `docker inspect .Config.User`'s "nonroot:nonroot"
-  # name: compose.yaml and the README tell operators to chown the key
-  # file and the audit directory to 65532, so a base whose nonroot
-  # resolves to a different uid breaks every documented deployment
-  # while the name still reads correctly.
+  # The number, not `docker inspect .Config.User`: compose.yaml and
+  # the README tell operators to chown the key file and the audit
+  # directory to 65532, so an image running as a different uid
+  # breaks every documented deployment.
   uids="$(docker top "$CTR" -o uid,pid | awk 'NR > 1 { print $1 }' | sort -u)"
   if [ "$uids" != "65532" ]; then
     echo "::error::the container runs as uid '$uids', expected 65532"
@@ -109,7 +108,7 @@ smoke_sigterm() {
   # binary listening only for ctrl_c survives `docker stop` until the
   # grace period expires and SIGKILL lands — exit 137, never 0.
   # binary_shutdown.rs pins the handlers in the binary; this is the
-  # only thing that runs them at PID 1 in the distroless image.
+  # only thing that runs them at PID 1 in the shell-less image.
   start="$(date +%s)"
   docker stop -t 10 "$CTR" > /dev/null
   elapsed="$(( $(date +%s) - start ))"
@@ -171,11 +170,12 @@ smoke_shell() {
       exit 1
       ;;
   esac
-  # A base swapped for a debugging-friendly one (alpine, debian) is
-  # the regression this catches; distroless static carries no /bin.
+  # A base swapped for a debugging-friendly one, or the Dockerfile
+  # rm of /usr/bin dropped, is the regression this catches: BCI
+  # micro ships bash + coreutils and the image removes them.
   for sh in /bin/sh /bin/bash; do
     if docker run --rm --entrypoint "$sh" "$IMAGE" -c 'exit 0' 2> /dev/null; then
-      echo "::error::$sh runs in the image, so the base is no longer distroless"
+      echo "::error::$sh runs in the image, so the base is no longer shell-less"
       exit 1
     fi
   done
@@ -183,32 +183,65 @@ smoke_shell() {
 
 smoke_ca() {
   # TLS trust is reqwest -> rustls-platform-verifier ->
-  # rustls-native-certs, which reads the distroless base's own
-  # SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt unfiltered (unset,
-  # it probes the same path first), so the runtime base's bundle is
-  # what every Bugzilla call trusts. Nothing above dials TLS —
+  # rustls-native-certs, which reads the image's own
+  # SSL_CERT_FILE=/etc/ssl/ca-bundle.pem (a symlink into
+  # /var/lib/ca-certificates) unfiltered, so the runtime base's
+  # bundle is what every Bugzilla call trusts. Nothing above dials TLS —
   # bugzilla.invalid is never reached under the identity-free policy —
   # and what covers the bundle today is an accident: reqwest builds the
   # verifier in Client::build and errors on an empty root store, so a
   # scratch base happens to die at the serve step naming nothing about
   # certificates, while a one-cert stub passes all five (#225).
-  bundle=etc/ssl/certs/ca-certificates.crt
+  # Count what SSL_CERT_FILE resolves to, not a factory copy
+  # behind it: replacing a link in the chain with a one-root stub
+  # leaves the factory bundle intact, starts fine, and still fails
+  # the masked run below, so counting the factory file passes a
+  # broken image. docker cp -L follows the whole chain.
+  ssl_cert_file="$(docker inspect \
+    -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE" \
+    | sed -n 's/^SSL_CERT_FILE=//p' | tail -n 1)"
+  case "$ssl_cert_file" in
+    /*) ;;
+    *)
+      echo "::error::the image sets no absolute SSL_CERT_FILE (got '$ssl_cert_file')"
+      exit 1
+      ;;
+  esac
   cid="$(docker create "$IMAGE")"
-  docker export "$cid" > "$RUNNER_TEMP/rootfs.tar"
+  rm -f "$RUNNER_TEMP/ca-bundle.pem"
+  # Podman cp rejects -L and follows links by default; the plain
+  # retry is for it. Under docker a plain copy of a link lands as
+  # a host symlink and the link check below refuses it, so the
+  # retry cannot resurrect the false pass by counting a host file
+  # the link happens to resolve to.
+  if ! docker cp -L "$cid:$ssl_cert_file" \
+        "$RUNNER_TEMP/ca-bundle.pem" 2> /dev/null \
+      && ! { rm -f "$RUNNER_TEMP/ca-bundle.pem" \
+        && docker cp "$cid:$ssl_cert_file" \
+          "$RUNNER_TEMP/ca-bundle.pem" 2> /dev/null; }; then
+    docker rm "$cid" > /dev/null
+    echo "::error::the image ships no readable $ssl_cert_file"
+    exit 1
+  fi
   docker rm "$cid" > /dev/null
-  if ! tar -xf "$RUNNER_TEMP/rootfs.tar" -C "$RUNNER_TEMP" "$bundle" 2> /dev/null; then
-    echo "::error::the image ships no /$bundle"
+  if [ -L "$RUNNER_TEMP/ca-bundle.pem" ] \
+      || [ ! -f "$RUNNER_TEMP/ca-bundle.pem" ]; then
+    echo "::error::$ssl_cert_file is not a regular file in the image"
     exit 1
   fi
   # Decoded, not grepped for BEGIN lines: a truncated or re-encoded
   # bundle keeps those, and rustls-native-certs drops what it cannot
-  # parse without erroring. distroless ships 150; the floor only has
+  # parse without erroring. BCI micro ships 111; the floor only has
   # to sit above a stub.
-  subjects="$(openssl crl2pkcs7 -nocrl -certfile "$RUNNER_TEMP/$bundle" \
-    | openssl pkcs7 -print_certs -noout)"
+  if ! subjects="$(openssl crl2pkcs7 -nocrl \
+      -certfile "$RUNNER_TEMP/ca-bundle.pem" \
+      | openssl pkcs7 -print_certs -noout)"; then
+    echo "::error::$ssl_cert_file does not decode as a certificate bundle"
+    exit 1
+  fi
   roots="$(grep -c '^subject=' <<< "$subjects" || true)"
   if [ "$roots" -lt 100 ]; then
-    echo "::error::/$bundle decodes to $roots certificates, expected at least 100"
+    echo "::error::$ssl_cert_file decodes to $roots certificates, expected at least 100"
     exit 1
   fi
   # Present is not loaded: the check above extracts the file as the
@@ -224,7 +257,7 @@ smoke_ca() {
     -e BUGWARDEN_HTTP_TOKEN="$(bearer_token)" \
     "$IMAGE" > /dev/null
   for _ in $(seq 1 100); do
-    if docker logs "$CTR-ca" 2>&1 | grep -qF 'Starting Bugzilla MCP server'; then
+    if grep -qF 'Starting Bugzilla MCP server' <<< "$(docker logs "$CTR-ca" 2>&1)"; then
       break
     fi
     sleep 0.2
@@ -244,7 +277,7 @@ smoke_ca() {
   set +e
   out="$(timeout 30 docker run --rm \
     -v "$RUNNER_TEMP/policy.toml:/etc/bugwarden/policy.toml:ro" \
-    -v "$RUNNER_TEMP/no-certs:/etc/ssl/certs:ro" \
+    -v "$RUNNER_TEMP/no-certs:/var/lib/ca-certificates:ro" \
     -e BUGZILLA_SERVER=https://bugzilla.invalid \
     -e BUGWARDEN_HTTP_TOKEN="$(bearer_token)" \
     "$IMAGE" 2>&1)"
@@ -254,11 +287,11 @@ smoke_ca() {
   # Before the exit status, as in the missing-policy step: a container
   # that served is killed by `timeout` and exits nonzero too.
   if grep -qF 'Starting Bugzilla MCP server' <<< "$out"; then
-    echo "::error::the image served with an empty /etc/ssl/certs, so nothing here proves the bundle is used"
+    echo "::error::the image served with an empty /var/lib/ca-certificates, so nothing here proves the bundle is used"
     exit 1
   fi
   if [ "$status" -eq 0 ]; then
-    echo "::error::the image started with an empty /etc/ssl/certs"
+    echo "::error::the image started with an empty /var/lib/ca-certificates"
     exit 1
   fi
   if ! grep -qF 'No CA certificates were loaded from the system' <<< "$out"; then

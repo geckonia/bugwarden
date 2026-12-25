@@ -951,8 +951,8 @@ Bugzilla instance behind a corporate or internal CA, and an accepted,
 operator-visible change from the previous release. The crypto provider is
 `aws-lc-rs`, reqwest 0.13's default (0.12 used `ring`); `aws-lc-sys` needs a C
 toolchain at build time, which the release workflow's `ubuntu-latest` and
-`macos-latest` runners provide and which the `Dockerfile`'s alpine build stage
-adds as `cmake` + `make` on top of the base image's own gcc. `system-proxy`
+`macos-latest` runners provide and which the `Dockerfile`'s Tumbleweed build stage
+installs as `gcc` + `cmake` + `make`. `system-proxy`
 gates only the macOS and Windows OS proxy-settings lookups (`hyper-util`'s
 `client-proxy-system`, `matcher.rs:242-246`); `HTTPS_PROXY` / `HTTP_PROXY` /
 `NO_PROXY` are honored with or without it on every platform — reqwest sets
@@ -980,10 +980,12 @@ deployments sit behind. Re-evaluate only if this project ever ships its own
 container image, where the bundle would be under our control instead of the
 operator's. That trigger fired: **RE-EVALUATED 2026-08-18, when this
 repository started shipping its own container image.** The answer is
-unchanged. The `gcr.io/distroless/static-debian13` base carries the
-`ca-certificates` bundle, so the image works unconfigured, and an operator
-behind an internal CA can still mount over the bundle's path — roots baked
-into the binary would take that away and make the image the one deployment
+unchanged. The openSUSE BCI-micro base carries the
+`ca-certificates` bundle (named via `SSL_CERT_FILE`, since
+rustls-native-certs does not probe the openSUSE path by default), so
+the image works unconfigured, and an operator behind an internal CA
+can still mount over the bundle's path — roots baked into the
+binary would take that away and make the image the one deployment
 shape that cannot follow its own trust store.
 
 **Caller identity on the wire (issue #55).** Every request carries a

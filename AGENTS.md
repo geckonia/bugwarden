@@ -21,9 +21,11 @@ cargo deny check
 
 Use the toolchain pinned in `rust-toolchain.toml` (repo root, currently
 `1.100.1`). That pin, the `toolchain:` inputs in `.github/workflows/`, and
-the `FROM rust:` tag in the `Dockerfile` all name the same version and move
-together; `rust-msrv` uses the workspace MSRV from `Cargo.toml`, which
-currently matches this pin, and `rust-beta` (`beta`) deliberately differs;
+the `RUST_VERSION` pin in the `Dockerfile` (Tumbleweed build stage,
+rustup-installed; BCI-micro runtime) all name the same version and move
+together; `scripts/toolchain-drift.sh` enforces the Dockerfile leg.
+`rust-msrv` uses the workspace MSRV from `Cargo.toml`, which currently
+matches this pin, and `rust-beta` (`beta`) deliberately differs;
 both are deliberate exceptions in how they select their toolchain. An input
 only installs that toolchain and sets the rustup default, which
 `rust-toolchain.toml` outranks: a job compiles with the pin unless it also

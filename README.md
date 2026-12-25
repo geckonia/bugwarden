@@ -342,7 +342,8 @@ environment with no CA bundle at all — a `scratch` image, some minimal base
 images — fails every HTTPS request to Bugzilla with a TLS handshake error.
 Install `ca-certificates` in the image, or mount the host's bundle into it.
 The [published image](#container) needs neither: its
-`gcr.io/distroless/static-debian13` base ships the `ca-certificates` bundle.
+`registry.opensuse.org/opensuse/bci/bci-micro` base ships the
+`ca-certificates` bundle.
 
 `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the environment are honored
 for outbound Bugzilla traffic. Every request to Bugzilla — authenticated
@@ -584,9 +585,10 @@ MCP client configuration:
 
 ### Container
 
-`ghcr.io/geckonia/bugwarden` runs the HTTP transport on a distroless base with
-no shell, as `nonroot` (uid 65532), built from the [`Dockerfile`](Dockerfile)
-in this repository. It presets `MCP_TRANSPORT=http`, `MCP_HOST=0.0.0.0`,
+`ghcr.io/geckonia/bugwarden` runs the HTTP transport on an openSUSE
+BCI-micro base with the shell and coreutils removed, as uid 65532,
+built from the [`Dockerfile`](Dockerfile) in this repository. It
+presets `MCP_TRANSPORT=http`, `MCP_HOST=0.0.0.0`,
 `MCP_PORT=8000` and `BUGWARDEN_POLICY=/etc/bugwarden/policy.toml`; everything
 else comes from the environment variables in the
 [CLI reference](#cli-reference) below. The bearer tokens are environment-only
