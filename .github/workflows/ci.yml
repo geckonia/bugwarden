@@ -90,7 +90,12 @@ jobs:
       - name: Toolchain drift
         id: toolchain
         continue-on-error: true
-        uses: geckonia/shared-ci-actions/toolchain-drift@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        # Local equivalent of the shared toolchain-drift action:
+        # the build stage is Tumbleweed + a rustup pin, so there
+        # is no FROM rust:<tag> for the shared check to compare.
+        run: |
+          bash scripts/toolchain-drift-test.sh
+          bash scripts/toolchain-drift.sh
       - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
         id: design-stamp
         continue-on-error: true
@@ -410,8 +415,8 @@ jobs:
 
   docker:
     # Builds the image and then RUNS it. `push: false` alone only proved the
-    # image still assembles: nothing started it, so the distroless base, the
-    # nonroot uid, the ENV defaults and the BUGWARDEN_POLICY refuse-to-start
+    # image still assembles: nothing started it, so the BCI-micro base, the
+    # 65532 uid, the ENV defaults and the BUGWARDEN_POLICY refuse-to-start
     # path all shipped unverified (#202). #114 was a defect of exactly that
     # shape. release.yml owns the push, and runs the same script on both
     # architectures against the digests it pushed; amd64 here, on a locally
