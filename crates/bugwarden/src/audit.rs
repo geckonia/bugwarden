@@ -13,7 +13,7 @@
 //! Diagnostics about the sink itself (a full disk, a failed rotation) go
 //! to `tracing` as usual, but carry no event content.
 //!
-//! A deployment CHOOSES its sinks (revised 2026-08-18, issue #31;
+//! A deployment CHOOSES its sinks (issue #31;
 //! [`select_sinks`]): the JSONL file, an OTLP collector ([`AuditExport`],
 //! `crate::otel`), both, or none at all. Every configured sink is
 //! load-bearing — a failed export puts the sink into failure exactly as a
@@ -272,10 +272,10 @@ fn default_suppressed_ids() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuditConfig {
-    /// The JSONL audit file. Still REQUIRED in a configuration file —
+    /// The JSONL audit file. REQUIRED in a configuration file —
     /// this is `Option` only so a deployment that has no configuration
     /// file can construct a fileless sink ([`AuditConfig::fileless`]),
-    /// and a TOML document that omits `path` is a load error as before.
+    /// and a TOML document that omits `path` is a load error.
     /// The parent directory is created (mode 0700) if missing; the file
     /// itself is created mode 0600 and only ever appended to.
     pub path: Option<PathBuf>,
@@ -391,13 +391,13 @@ impl AuditConfig {
 /// real file that happens to be called `none` is reachable as `./none`.
 pub const AUDIT_CONFIG_NONE: &str = "none";
 
-/// Which audit sinks this deployment runs (issue #31, revised 2026-08-18).
+/// Which audit sinks this deployment runs (issue #31).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SinkSelection {
     /// No sink at all: the server serves normally with NO audit trail and
     /// no audit gate. Expressible only by leaving both knobs unset.
     NoAudit,
-    /// The JSONL file alone — every pre-#31 deployment, unchanged.
+    /// The JSONL file alone.
     FileOnly,
     /// File and OTLP: the write precedes the export, and either sink
     /// failing gates serving under the one [`FailMode`].
@@ -1130,15 +1130,15 @@ impl AuditError {
 /// A second, LOAD-BEARING destination for records, beside (or instead of)
 /// the file.
 ///
-/// Revised 2026-08-18 (#31). Export was a best-effort copy the sink
-/// ignored; it is now a sink in its own right. Every configured sink is
-/// load-bearing: a record this one will not deliver puts the whole sink
-/// into failure ([`AuditSink::failing`]) exactly as a failed file write
-/// does, and the operator's [`FailMode`] decides what the server then does
+/// Export is a sink in its own right (#31), not a best-effort copy.
+/// Every configured sink is load-bearing: a record this one will not
+/// deliver puts the whole sink into failure ([`AuditSink::failing`])
+/// exactly as a failed file write does, and the operator's
+/// [`FailMode`] decides what the server then does
 /// about tool calls. `crate::otel` is the one implementation; the trait
 /// exists so this module keeps no knowledge of OTLP.
 ///
-/// Ordering is unchanged and still matters: when a file is configured, the
+/// Ordering matters: when a file is configured, the
 /// record reaches it FIRST and the exporter only afterwards, so the file
 /// never lacks a record the collector has.
 ///
@@ -1538,7 +1538,7 @@ impl AuditSink {
             // it, so what the exporter gets is byte-for-byte the record
             // line the file holds. Still under the state lock, so export
             // order equals `seq` order — accepting only queues.
-            // Load-bearing since 2026-08-18 (#31): a record the exporter
+            // Load-bearing (#31): a record the exporter
             // cannot even accept is a record that will not be delivered,
             // and saying so here is what puts the call in front of the
             // same fail-mode gate a failed file write does. The file, if
@@ -3497,7 +3497,7 @@ mod tests {
         );
     }
 
-    // ---------- sink selection (issue #31, revised 2026-08-18) ----------
+    // ---------- sink selection (issue #31) ----------
 
     #[test]
     fn select_sinks_resolves_the_four_deployments() {

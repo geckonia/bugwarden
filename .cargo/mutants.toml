@@ -62,10 +62,10 @@ minimum_test_timeout = 720
 # mapped to InitializeResult, or a stdio serve whose token can fire
 # during the handshake.
 #
-# Proven-equivalent mutants, 2026-10-11 campaign: each entry below was found
-# by a scheduled run, hand-proved behaviorally identical, and pinned by an
-# anchor test (or documented where no test can reach it). They are excluded
-# so the Saturday summary stays a list of real gaps, not a standing roster.
+# Proven-equivalent mutants: each entry below is hand-proved
+# behaviorally identical and pinned by an anchor test (or documented
+# where no test can reach it). They are excluded so the Saturday
+# summary stays a list of real gaps, not a standing roster.
 # Unlike the unreachable arms above, these are LIVE code: re-examine an
 # entry when touching its function. Entries are LINE-ANCHORED on purpose:
 # a bare function+operator pattern also hides mutants the suite DOES kill

@@ -48,8 +48,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 futures-core = "0.3"
 # Same crate rmcp uses to parse Host authorities (`parse_allowed_authority`).
 http = "1"
-# `io-std`: the stdio transport is built here now (`server::stdio_transport`
-# wraps `tokio::io::stdin()`), not inherited from rmcp's `stdio()`.
+# `io-std` for the stdio transport built here: `server::stdio_transport`
+# wraps `tokio::io::stdin()`.
 tokio = { version = "1", features = [
     "macros",
     "rt-multi-thread",

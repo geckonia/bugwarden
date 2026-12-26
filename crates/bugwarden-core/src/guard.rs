@@ -319,8 +319,8 @@ impl Guard {
 
     /// Ceiling on sequential upstream requests for one search.
     ///
-    /// Used to imply this as `SEARCH_SCAN_MAX / SEARCH_SCAN_CHUNK`, but that
-    /// assumed every request returns a full chunk. Bugzilla may cap a page
+    /// Deriving this as `SEARCH_SCAN_MAX / SEARCH_SCAN_CHUNK` would
+    /// assume every request returns a full chunk. Bugzilla may cap a page
     /// below the requested `limit` (an admin-configured `max_search_results`,
     /// for instance), so rows-per-request is the server's choice, not ours,
     /// and the request count needs its own explicit bound.
@@ -631,7 +631,7 @@ impl Guard {
         // Compare host-and-path only, case-insensitively: Bugzilla stores
         // see_also with the host as the user typed it, so scheme and case
         // vary freely for the same instance. An instance reachable under a
-        // second hostname is still missed — recorded in I14, not fixed here.
+        // second hostname is not recognised — a documented bound (I14).
         let base = Self::strip_scheme(base_url).trim_end_matches('/');
         let rest = Self::strip_ascii_prefix(Self::strip_scheme(entry), base)?;
         let digits = Self::strip_ascii_prefix(rest, "/show_bug.cgi?id=")

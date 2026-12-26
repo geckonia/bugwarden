@@ -177,7 +177,7 @@ fn child(case: &str) {
                 "the refusal must name the variable: {err}"
             );
         }
-        // Sink selection (issue #31, revised 2026-08-18). The
+        // Sink selection (issue #31). The
         // variable reaches the selection, and the literal `none` —
         // exact bytes — is the ONLY spelling that disables the audit
         // file; absence beside an OTLP endpoint refuses startup

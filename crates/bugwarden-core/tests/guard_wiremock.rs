@@ -233,7 +233,7 @@ async fn assess_costs_one_request_per_distinct_id_whatever_the_answer() {
 
 #[tokio::test]
 async fn assess_never_batches_so_one_bad_id_cannot_poison_the_others() {
-    // The batch this replaced could be failed wholesale by a single bad id,
+    // A batched fetch could be failed wholesale by a single bad id,
     // taking healthy ids down with it. Per-id fetching makes that impossible
     // without any retry logic to re-open the timing gap.
     let server = MockServer::start().await;
@@ -350,7 +350,7 @@ async fn assess_id_absent_from_its_own_response_is_denied() {
 
 #[tokio::test]
 async fn assess_single_id_failure_makes_exactly_one_request() {
-    // Unchanged contract, now the general rule rather than a special case.
+    // The general rule, single id included: exactly one request.
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug"))
@@ -1654,7 +1654,7 @@ async fn quicksearch_window_accounting_skips_idless_rows_and_repeats() {
     Mock::given(method("GET"))
         .and(path("/rest/bug"))
         .respond_with(|req: &Request| {
-            // A short page is no longer end-of-results, so only the first
+            // A short page is not end-of-results, so only the first
             // request may return rows — the second must be empty or the
             // scan keeps going and `scanned` stops meaning "one chunk".
             let q: std::collections::HashMap<_, _> = req.url.query_pairs().collect();

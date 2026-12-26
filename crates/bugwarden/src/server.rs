@@ -61,7 +61,7 @@ use self::vetted::{
 /// [`lifecycle_of`]. Read here and, for the stdio discover answer rmcp no
 /// longer gives, in [`crate::stdio::DiscoverAnswering`] (#267).
 ///
-/// `2026-07-28` is served as of issue #34 stage 2. Its handshake-free
+/// `2026-07-28` is served (#34). Its handshake-free
 /// requests carry the calling client in their own `_meta`, which
 /// [`client_of`] reads, so a record on that path names the caller or names
 /// nobody — never the SDK placeholder rmcp synthesises for a peer that
@@ -805,8 +805,8 @@ fn capped(value: &str) -> String {
 /// nothing marked where the client's text stopped. This type's `Debug`
 /// quotes the value and escapes `"` and `\` inside it, so a reader that
 /// honours quotes finds the end the WRITER marked. Hence no `Display`
-/// impl: `%Capped(..)` is how the defect is written, and it no longer
-/// compiles.
+/// impl: `%Capped(..)` is how the defect is written, and it does not
+/// compile.
 ///
 /// A quoted value only marks its end if the closing quote SURVIVES, and
 /// the sink cuts a field at [`PARAM_VALUE_MAX_CHARS`] rendered
@@ -822,10 +822,10 @@ fn capped(value: &str) -> String {
 /// stderr or in the OTLP diagnostics body, which builds its own text
 /// from the same `Debug` through the same writer.
 ///
-/// That makes the wrapper LOAD-BEARING again, which it had not been
-/// since #260: `?Capped(&p.query)` and `?p.query` no longer agree on a
-/// long value — the bare one is cut open at 1024, this one closes at
-/// 1018 — so `binary_tracing_caps` measures this type and the sink both.
+/// That makes the wrapper LOAD-BEARING: `?Capped(&p.query)` and
+/// `?p.query` differ on a long value — the bare one is cut open at
+/// 1024, this one closes at 1018 — so `binary_tracing_caps` measures
+/// this type and the sink both.
 /// [`capped`] still delegates to [`Capped::as_str`] and IS the record's
 /// cut, which `audit_wiremock` measures; `bug_ids` still needs a
 /// count-plus-head SHAPE no sink can synthesise from a rendered value.
@@ -1021,13 +1021,12 @@ const MAX_REQUEST_BODY_CEILING: usize = 64 * 1024 * 1024;
 ///
 /// Clamped at both ends, and the clamps are the point:
 ///
-/// * never below `MAX_REQUEST_BODY_FLOOR` — the value this build served
-///   before the cap was derived, so non-attachment traffic and the
-///   transport's memory bound are unchanged by the derivation, and a policy
-///   that lowers `max_attachment_bytes` cannot shrink the body cap under
-///   ordinary requests. `0` returns the floor too: it means "the guard
-///   imposes no attachment ceiling", not "the transport imposes no memory
-///   bound";
+/// * never below `MAX_REQUEST_BODY_FLOOR` — the floor for
+///   non-attachment traffic and the transport's memory bound, so a
+///   policy that lowers `max_attachment_bytes` cannot shrink the body
+///   cap under ordinary requests. `0` returns the floor too: it
+///   means "the guard imposes no attachment ceiling", not "the
+///   transport imposes no memory bound";
 /// * never above `MAX_REQUEST_BODY_CEILING` — an unbounded request is an
 ///   unbounded-memory lever for anyone who can reach the port (http) or
 ///   the pipe (stdio), and no policy value may hand that out, whether it is
@@ -1123,7 +1122,7 @@ fn lifecycle_of(ctx: &RequestContext<RoleServer>) -> Lifecycle {
 /// `server/discover` advertises the served list and rmcp's own -32022 quotes
 /// it back.
 ///
-/// Covers BOTH arms the predicate refuses, which an earlier wording did not:
+/// Covers BOTH arms the predicate refuses:
 /// a revision below the threshold, and one at or above it that this build
 /// does not serve — the `"9999-01-01"` case, reachable here only if rmcp's
 /// -32022 ever stops running first, which is the scenario the `contains`
@@ -1274,7 +1273,7 @@ fn response_bytes(result: &Result<CallToolResponse, McpError>) -> Option<u64> {
     };
     // Structured output would be part of the payload — and for a client that
     // prefers it, the whole of it — so measuring `content` alone would
-    // under-report. Nothing returns `Json<T>` today; this is the tripwire for
+    // under-report. Nothing returns `Json<T>`; this is the tripwire for
     // the first tool that does.
     debug_assert!(
         complete.structured_content.is_none(),
@@ -1889,7 +1888,7 @@ fn project_can_change_to(c: &Value) -> Option<Value> {
 /// Project one legal value of a `/rest/field/bug/{name}` response to
 /// `{name}`, plus `is_open` and `can_change_to` when the upstream value
 /// carries them (only `bug_status` does). Absent keys are omitted, never
-/// `null`, so non-workflow fields stay as cheap as before.
+/// `null`, so non-workflow fields stay cheap.
 fn project_field_value(v: &Value) -> Option<Value> {
     let name = v.get("name")?.clone();
     let mut obj = serde_json::Map::new();
@@ -3394,8 +3393,8 @@ pub struct BugWarden {
 /// Per-call guard context: the request's API key, the caller identity
 /// resolved lazily and at most once per call, and the request's audit cell.
 ///
-/// Built once per tool call, at the point the handler resolves its API key
-/// today (before any zero-request refusal) — or, where the handler first
+/// Built once per tool call, at the point the handler resolves its API
+/// key (before any zero-request refusal) — or, where the handler first
 /// classifies later, at that first classification. The key is held by
 /// reference, so the handlers keep using `&key` unchanged. The caller is
 /// a [`tokio::sync::OnceCell`] filled by [`Guard::resolve_caller`] on the
@@ -5408,7 +5407,7 @@ impl ServerHandler for BugWarden {
         // NEGOTIATED revision substituted. rmcp corrects `peer_info` to the
         // negotiated value only on its own handshake path
         // (`service/server.rs`, and `NegotiatingStatelessHttpService` for
-        // the stateless path, which `initialize` no longer takes); a
+        // the stateless path, which `initialize` does not take); a
         // SECOND `initialize` mid-session reaches this handler through
         // `serve_inner` with no correction behind it and no re-init gate
         // in front of it. Storing the request verbatim let a client raise
@@ -6155,7 +6154,7 @@ mod tests {
     fn new_fails_at_construction_for_stdio_without_a_key() {
         // Key custody is resolved by BugWarden::new on every construction
         // path: stdio without any key source must fail at startup, never at
-        // the first request. main.rs no longer duplicates this bail.
+        // the first request.
         // No key source in the argv, and the pin keeps the environment
         // from supplying one.
         let cli: Cli = pinned(&[
@@ -6306,7 +6305,7 @@ mod tests {
             SUPPORTED_PROTOCOL_VERSIONS.contains(&ProtocolVersion::V_2026_07_28),
             "the handshake-free revision is served: its records name the calling \
              client from the request's own `_meta`, never rmcp's synthesised \
-             peer (issue #34 stage 2)"
+             peer (#34)"
         );
         assert!(
             SUPPORTED_PROTOCOL_VERSIONS.contains(&DEFAULT_PROTOCOL_VERSION),
@@ -6326,7 +6325,7 @@ mod tests {
             "the SDK default is handshake-era again: the pin is vacuous and \
              DESIGN.md's protocol-revisions bullet is stale"
         );
-        // The SDK's `LATEST_WITH_INITIALIZE`, and today also the newest
+        // The SDK's `LATEST_WITH_INITIALIZE`, and also the newest
         // handshake-era entry of this build's own list, which is what rmcp
         // substitutes for a fallback without a handshake. Deliberate, not
         // required: a bump that teaches the SDK a newer one fails here.
@@ -7278,7 +7277,8 @@ mod tests {
 
     /// Draft 2020-12 (and leftover draft-07) keywords that hold a subschema
     /// and that [`portable_schema`] does not recurse into. Their presence in
-    /// a served schema fails this walk, proving they do not occur today.
+    /// a served schema fails this walk, proving they do not occur in
+    /// served schemas.
     const UNVISITED_SUBSCHEMA_KEYWORDS: &[&str] = &[
         "anyOf",
         "oneOf",
@@ -7551,10 +7551,11 @@ mod tests {
         );
     }
 
-    /// Non-portable node planted under each newly covered keyword. Live
-    /// `#[tool]` structs do not emit these positions today (the only
-    /// `additionalProperties` in served schemas is boolean `true`), so a
-    /// deleted recursion arm would not fail `served_tool_schemas_are_client_portable`.
+    /// Non-portable node planted under each keyword the walk covers.
+    /// Live `#[tool]` structs do not emit these positions (the only
+    /// `additionalProperties` in served schemas is boolean `true`), so
+    /// a deleted recursion arm would not fail
+    /// `served_tool_schemas_are_client_portable`.
     fn planted_nonportable() -> Value {
         json!({
             "type": ["integer", "null"],
@@ -11197,9 +11198,7 @@ mod tests {
     #[tokio::test]
     async fn a_meta_declaration_is_served_only_at_a_revision_this_build_serves() {
         // The three-way predicate, at the handler, on one axis: the
-        // declared revision. BOTH conjuncts are load-bearing, and the name
-        // says so because an earlier one ("only a sub-2026 declaration is
-        // refused") was disproved by this test's own second row. A blanket
+        // declared revision. BOTH conjuncts are load-bearing. A blanket
         // refusal fails the served row, a blanket serve fails the refused
         // ones, and dropping the `contains` guard fails the fabricated one
         // — `"9999-01-01"` outranks 2026-07-28 lexically, which is how a
@@ -11231,8 +11230,7 @@ mod tests {
             );
             if let Err(error) = answer {
                 // One text for both refused rows: it must describe the
-                // fabricated-future one as well as the sub-2026 one, which
-                // a "below 2026-07-28" wording did not.
+                // fabricated-future one as well as the sub-2026 one.
                 assert!(
                     error.message.contains("2026-07-28")
                         && error.message.contains("a revision this server serves"),
@@ -11481,9 +11479,9 @@ mod tests {
     #[tokio::test]
     async fn cache_hints_stay_absent_below_2026_and_with_no_peer_info() {
         // `skip_serializing_if` makes absence the only observable. The
-        // first row is every client alive today. The second is the `None`
-        // arm — no `_meta` revision and no session revision either, which
-        // rmcp's handshake-free lifecycle really does build
+        // first row is a pre-2026 negotiated client. The second is the
+        // `None` arm — no `_meta` revision and no session revision
+        // either, which rmcp's handshake-free lifecycle really does build
         // (`service/server.rs`), though its own contract then mandates
         // per-request `_meta` on every request that follows. Pinned
         // anyway: a handler with no revision to read must fail toward the
@@ -11646,7 +11644,7 @@ mod tests {
         // `initialize` lands in this handler through `serve_inner`, so
         // whatever it stores is final. Storing the request verbatim let a
         // client set its own session's `protocol_version()` — which the
-        // response shaping and, from #34 stage 2, per-request identity all
+        // response shaping and per-request identity (#34) all
         // read — to a revision this build refuses, or to a string no
         // revision has ever had. The invariant is not that a second
         // `initialize` cannot move the session (a handshake-era one does):
@@ -11703,9 +11701,8 @@ mod tests {
             answered.protocol_version, DEFAULT_PROTOCOL_VERSION,
             "a fabricated revision must be answered with the negotiated one"
         );
-        // The half that was wrong: the answer already said 2025-11-25
-        // while the stored value said otherwise, so no client-visible
-        // assertion could catch it.
+        // The answer says 2025-11-25; the stored value must say the
+        // same, and no client-visible assertion can catch a mismatch.
         assert_eq!(
             stored(),
             DEFAULT_PROTOCOL_VERSION,
@@ -12003,8 +12000,8 @@ mod tests {
     #[test]
     fn the_default_attachment_cap_leaves_the_body_cap_at_the_floor() {
         // 2 MiB decoded expands to ~2.67 MiB encoded plus 1 MiB framing —
-        // still under the floor, so the default policy serves exactly the
-        // 4 MiB this build served before the cap was derived.
+        // still under the floor, so the default policy serves exactly
+        // the 4 MiB floor.
         let default_cap = Policy::default().global.max_attachment_bytes;
         assert_eq!(default_cap, 2 * 1024 * 1024, "the default policy moved");
         assert_eq!(max_request_body_bytes(default_cap), MAX_REQUEST_BODY_FLOOR);
@@ -12012,8 +12009,8 @@ mod tests {
 
     #[test]
     fn a_raised_attachment_cap_raises_the_body_cap() {
-        // The bug in #52: at 3 MiB decoded the base64 payload alone is
-        // 4 MiB, so the old pin refused an upload the policy permitted.
+        // #52: at 3 MiB decoded the base64 payload alone is 4 MiB, so
+        // a fixed 4 MiB pin would refuse an upload the policy permits.
         let cap = 3 * 1024 * 1024;
         let derived = max_request_body_bytes(cap);
         assert!(
@@ -12220,10 +12217,10 @@ mod tests {
 
     #[test]
     fn http_server_config_logs_host_validation_off_when_the_list_is_empty() {
-        // Deleting this info line is the #117 regression: a typo'd
-        // MCP_ALLOWED_HOSTS left validation silently off. The level is
-        // pinned so a debug/trace rewrite would hide it from the default
-        // subscriber.
+        // This info line is the #117 guard: a typo'd
+        // MCP_ALLOWED_HOSTS would leave validation silently off. The
+        // level is pinned so a debug/trace rewrite would hide it from
+        // the default subscriber.
         let server = http_server_with_hosts(Vec::new());
         let (config, logs) = crate::testlog::capture_logs(|| server.http_server_config());
         let config = config.expect("empty is unset, not an error");

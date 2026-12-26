@@ -206,7 +206,7 @@ async fn mount_fixture(mock: &MockServer) {
         .await;
     // Catch-all for /rest/bug: classification and body fetches for id=7
     // and the quicksearch scan all serve bug 7. The quicksearch scan must
-    // see an empty page past offset 0, or a short page no longer being
+    // see an empty page past offset 0, or a short page not being
     // end-of-results makes it replay this single row up to the request
     // bound.
     Mock::given(method("GET"))
@@ -1592,7 +1592,7 @@ async fn bug_info_over_a_summary_view_records_the_redaction_it_applied() {
     // non-empty ones drive the cell directly or serialise a hand-built
     // `GuardInfo`. The verdict beside the note is computed independently,
     // so a dead note still leaves the record reading `served_filtered`;
-    // it just no longer says WHICH projection filtered the serve.
+    // it just does not say WHICH projection filtered the serve.
     let mock = MockServer::start().await;
     mount_summary_only_bug(&mock).await;
     let audited = audited_client_for(SUMMARY_ONLY_POLICY, &mock, "test-key").await;

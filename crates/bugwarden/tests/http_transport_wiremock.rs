@@ -341,8 +341,8 @@ async fn server_held_never_reads_the_client_header() {
 
 #[tokio::test]
 async fn per_request_header_still_authenticates_over_http() {
-    // Without --api-key-file nothing changes: the client's key header is
-    // what authenticates to Bugzilla, exactly as before.
+    // Without --api-key-file, the client's key header is what
+    // authenticates to Bugzilla.
     let mock = MockServer::start().await;
     mount_bug_for_key(&mock, world_readable_bug(7), "client-key").await;
 
@@ -703,10 +703,10 @@ async fn a_handshake_free_call_is_refused_and_never_names_a_client() {
 #[tokio::test]
 async fn discover_names_this_build_and_reaches_nothing_else() {
     // `server/discover` is the SECOND place a peer learns who answered, and
-    // it is served with no handshake behind it. It says `bugwarden` today
-    // only because rmcp's default implementation delegates to `get_info` —
-    // an override (#34 stage 2 plausibly adds one) would take the identity
-    // with it, and the handshake tests would not notice.
+    // it is served with no handshake behind it. It says `bugwarden`
+    // only because rmcp's default implementation delegates to
+    // `get_info` — an override would take the identity with it, and
+    // the handshake tests would not notice.
     let mock = MockServer::start().await;
     mount_bug_for_key(&mock, world_readable_bug(7), "srv-key").await;
     let file = key_file("srv-key\n");
@@ -847,7 +847,7 @@ async fn an_http_probe_never_commits_the_session_lifecycle() {
 
 #[tokio::test]
 async fn a_legacy_session_listing_carries_no_cache_hints() {
-    // The regression guard for every client alive today, at the only place
+    // The regression guard for legacy-session clients, at the only place
     // it is the real thing: the in-process rows serialize what the handler
     // RETURNS, this reads what a client is actually handed once rmcp has
     // post-processed the result. A gate inversion fails the in-process rows
@@ -1000,13 +1000,12 @@ async fn initialize_body_of(addr: SocketAddr, bytes: usize) -> String {
 
 #[tokio::test]
 async fn the_body_cap_follows_the_policy_attachment_ceiling() {
-    // Issue #52: two ceilings governed one thing. The transport's POST cap
-    // was pinned at 4 MiB, so base64 expansion (4/3) plus JSON-RPC framing
-    // put every `max_attachment_bytes` above ~3 MiB out of reach: the
-    // operator raised the limit, and the transport refused the upload
-    // anyway — with a bare 413 that reaches no tool and therefore leaves no
-    // audit record. The cap is now derived from the policy, so what the
-    // guard permits is what the transport admits.
+    // Issue #52: the transport's POST cap is derived from the policy, so
+    // what the guard permits is what the transport admits. A fixed 4 MiB
+    // pin would put every `max_attachment_bytes` above ~3 MiB out of
+    // reach — base64 expansion (4/3) plus JSON-RPC framing — and refuse
+    // an upload the operator permits with a bare 413 that reaches no
+    // tool and therefore leaves no audit record.
     let mock = MockServer::start().await;
     let file = key_file("srv-key\n");
 
@@ -1185,11 +1184,11 @@ fn tool_call_of<'a>(events: &'a [AuditEvent], name: &str) -> &'a AuditEvent {
 
 #[tokio::test]
 async fn initialize_record_joins_its_session() {
-    // Issue #180: the record whose whole job is to anchor a session had no
-    // join key. `session_info` read the `mcp-session-id` REQUEST header,
-    // which cannot exist on `initialize` — rmcp mints the id afterwards and
-    // returns it on the response — so the anchor was written with `id:
-    // None` and a reader could only join by adjacency.
+    // Issue #180: the initialize record anchors its session by the id
+    // rmcp mints for it and returns on the response. The
+    // `mcp-session-id` REQUEST header cannot exist on `initialize`, so
+    // an anchor read from that header carries `id: None` and joins
+    // only by adjacency.
     let mock = MockServer::start().await;
     mount_bug_for_key(&mock, world_readable_bug(7), "srv-key").await;
 
@@ -1366,9 +1365,8 @@ async fn a_refused_call_in_a_session_keeps_its_session_anchor() {
     // declaration, which is deliberately broader than rmcp's stateless
     // routing: such a declaration without `clientCapabilities` stays on
     // the session branch (see that function's rustdoc), so the refusal is
-    // recorded with the real minted id and joins its own `initialize` —
-    // the join #180 newly makes possible, since that anchor had no id
-    // before. Pinned because prose alone got this backwards once.
+    // recorded with the real minted id and joins its own `initialize`
+    // (#180).
     //
     // The `MCP-Protocol-Version` header is load-bearing: without it rmcp
     // answers -32020 ("request _meta protocolVersion requires
@@ -1438,7 +1436,7 @@ async fn a_refused_call_in_a_session_keeps_its_session_anchor() {
     );
 }
 
-// ---------- the 2026-07-28 per-request lifecycle (#34 stage 2) ----------
+// ---------- the 2026-07-28 per-request lifecycle (#34) ----------
 
 /// The revision whose requests carry their own context instead of
 /// negotiating one.
@@ -2209,7 +2207,8 @@ async fn a_per_request_call_cannot_reach_a_tool_the_deployment_pruned_i13() {
     );
 
     // Count the delta, never match a path: both tools hit `/rest/bug` with no
-    // trailing segment, so the old `contains("/rest/bug/")` was vacuous (#193).
+    // trailing segment, so a `contains("/rest/bug/")` match is
+    // vacuous (#193).
     // A leak shows up as create_bug's refused-path padding classify
     // (`GET /rest/bug?id=0`): drop that padding and only byte-identity still
     // catches a prune regression.

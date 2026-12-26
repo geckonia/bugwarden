@@ -98,7 +98,7 @@ impl<R> BoundedLines<R> {
     ///
     /// Exposed so a test can assert that the stdio and http transports were
     /// sized from the same derivation rather than from two numbers that
-    /// happen to agree today.
+    /// happen to agree.
     pub fn cap(&self) -> usize {
         self.cap
     }
@@ -227,9 +227,9 @@ type QueuedSend<E> = Pin<Box<dyn Future<Output = Result<(), E>> + Send>>;
 ///
 /// Answering here keeps discover off that path entirely. rmcp's first frame
 /// is then the first one that IS a commitment — `initialize` for a session,
-/// or a `_meta`-carrying request that sets the flag exactly as before. The
+/// or a `_meta`-carrying request that sets the flag. The
 /// per-request gate stays rmcp's and no other frame is intercepted — but a
-/// probe no longer moves rmcp past its pre-`initialize` loop, so a `ping`
+/// probe does not move rmcp past its pre-`initialize` loop, so a `ping`
 /// after one is answered `{}` there rather than refused -32601
 /// by the per-request handler (`handler/server.rs:143-149`).
 ///
@@ -877,10 +877,8 @@ mod discover {
 
     #[tokio::test]
     async fn a_probe_with_no_meta_is_refused_and_the_session_survives() {
-        // On main this frame was answered and then ENDED the process
-        // (`ExpectedInitializeRequest`), so the client's `initialize`
-        // reached a closed pipe. The refusal is unchanged; what changes is
-        // that the session outlives it.
+        // The refusal does not end the process: the session outlives
+        // it, so the client's `initialize` still completes.
         let mut session = Session::open();
         let probe = session
             .call(
@@ -965,10 +963,10 @@ mod discover {
 
     #[tokio::test]
     async fn the_per_request_lifecycle_is_still_rmcps_to_choose() {
-        // The invariant the fix must not weaken. A probe commits nothing,
-        // so the FIRST `_meta`-carrying request is what puts rmcp on the
-        // handshake-free lifecycle — and rmcp's gate then refuses a
-        // request that drops the `_meta`, exactly as before. A wrapper
+        // A probe commits nothing, so the FIRST `_meta`-carrying
+        // request is what puts rmcp on the handshake-free lifecycle —
+        // and rmcp's gate then refuses a request that drops the
+        // `_meta`. A wrapper
         // that had answered or relaxed anything past discover would serve
         // the second listing.
         let mut session = Session::open();
@@ -1033,8 +1031,8 @@ mod discover {
 
     #[tokio::test]
     async fn an_in_session_probe_wrong_two_ways_is_refused_on_the_metadata() {
-        // The one shape whose refusal CODE this fix changes, pinned as a
-        // decision. rmcp's in-session handler checks the declared revision
+        // The refusal code for this shape, pinned as a decision.
+        // rmcp's in-session handler checks the declared revision
         // before the required keys (-32022); its pre-`initialize` path —
         // the one the wrapper replaces, and the one a probe normally takes
         // — checks the keys first (-32602). A `_meta` missing a required
@@ -1386,7 +1384,7 @@ mod discover {
     fn the_wrapper_reads_the_list_the_handler_advertises() {
         // The wrapper answers from the constant while rmcp's default
         // handler answers from `supported_protocol_versions()`. They are
-        // the same list today; if they ever diverge the probe and the
+        // the same list; if they ever diverge the probe and the
         // handshake would tell a client two different things.
         assert_eq!(
             test_server().supported_protocol_versions().as_ref(),
