@@ -57,7 +57,7 @@ jobs:
       - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -90,12 +90,7 @@ jobs:
       - name: Toolchain drift
         id: toolchain
         continue-on-error: true
-        # Local equivalent of the shared toolchain-drift action:
-        # the build stage is Tumbleweed + a rustup pin, so there
-        # is no FROM rust:<tag> for the shared check to compare.
-        run: |
-          bash scripts/toolchain-drift-test.sh
-          bash scripts/toolchain-drift.sh
+        uses: geckonia/shared-ci-actions/toolchain-drift@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
       - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
         id: design-stamp
         continue-on-error: true
@@ -173,7 +168,7 @@ jobs:
       - name: cargo-deny
         # deny.toml's [graph] owns feature selection (all-features
         # there), so the shared action's all-features stays false.
-        uses: geckonia/shared-ci-actions/rust-deny@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/rust-deny@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
       # Regenerate the committed man page and shell completions
       # from the clap CLI and fail if they drift. Last step in
       # the job: in-place regeneration rewrites the asset
@@ -185,7 +180,7 @@ jobs:
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
       - name: Assets drift
-        uses: geckonia/shared-ci-actions/assets-drift@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/assets-drift@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -227,7 +222,7 @@ jobs:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust checks
-        uses: geckonia/shared-ci-actions/rust-checks@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         id: checks
         with:
           # Own Cache cargo step above; the shared cache stays off.
@@ -248,7 +243,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: geckonia/shared-ci-actions/gate@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/gate@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           results: success
           infra-results: >-
@@ -307,7 +302,7 @@ jobs:
       - name: Rust checks (beta)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -332,7 +327,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -373,7 +368,7 @@ jobs:
       # generator rides the extra check leg of the same rust-checks
       # call, same split as the rust job.
       - name: Rust checks (MSRV)
-        uses: geckonia/shared-ci-actions/rust-checks@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -445,7 +440,7 @@ jobs:
       # a release off restored build state, the same rule the
       # rust cache steps follow. The release build stays
       # hermetic and uncached in release.yml.
-      - uses: geckonia/shared-ci-actions/docker-build@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/docker-build@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           context: .
           platforms: linux/amd64

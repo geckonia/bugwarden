@@ -4,7 +4,7 @@
 # images use openSUSE bases). The build stage is full Tumbleweed; the
 # compiler is NOT the distro rust package, whose version rolls with
 # the snapshot -- rustup installs the exact RUST_VERSION pin, which
-# scripts/toolchain-drift.sh compares against rust-toolchain.toml.
+# the shared toolchain-drift action compares against rust-toolchain.toml.
 # Bump RUST_VERSION and rust-toolchain.toml together.
 # Both FROMs carry a digest for the same reason the workflows SHA-pin
 # actions: the release's two architecture legs run on separate
