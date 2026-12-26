@@ -36,7 +36,10 @@ permissions:
 # on another branch run concurrently and race the branch push / PR.
 concurrency:
   group: ${{ github.workflow }}
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   refresh:
