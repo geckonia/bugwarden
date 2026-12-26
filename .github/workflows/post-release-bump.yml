@@ -23,7 +23,10 @@ concurrency:
   # Serialized: two releases in quick succession must not race on the same
   # bump branch. Runs take minutes, so queueing costs nothing.
   group: post-release-bump
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   bump:

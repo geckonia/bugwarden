@@ -12,7 +12,11 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}
+  # Scheduled and manual runs serialize in one group.
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   iai:

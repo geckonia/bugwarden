@@ -12,7 +12,11 @@ concurrency:
   # revoke run and re-enable over it. Runs take seconds, so queueing costs
   # nothing.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run, so
+  # without it a later no-op synchronize could replace a pending revoke.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   metadata:

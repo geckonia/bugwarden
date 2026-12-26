@@ -14,7 +14,10 @@ concurrency:
   group: ${{ github.workflow }}
   # No PR event to supersede here: let a hand-fired run finish rather than
   # have the next cron cancel it.
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   advisories:

@@ -22,7 +22,10 @@ permissions:
 # Monthly + manual: one pin check at a time.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
+  # queue: max keeps a pending run instead of replacing it;
+  # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   toolchain-pin:
