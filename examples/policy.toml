@@ -442,8 +442,8 @@ younger_than_days = 5
 # as equal or skip them, so a spelling no glob matches (an accented letter,
 # or an invisible character in front of a plain ASCII name) can still land
 # in the hidden product, and component, keyword, severity and priority
-# names are looked up the same way. That limit is open (issue #330, and
-# the README's `create` capability row). So grant "create" only through an
+# names are looked up the same way. That limit is a documented bound
+# (issue #330, closed; see the README's `create` capability row). So grant "create" only through an
 # allowlist like "reporters", placed ahead of a rule that refuses every
 # other create request: a spelling the allowlist does not match is then
 # refused rather than filed. A request that omits a

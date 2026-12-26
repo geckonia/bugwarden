@@ -1324,8 +1324,10 @@ impl Guard {
     /// zero-width space, BOM, word joiner or RLO — weightless there — so
     /// ASCII-only product names are no protection either, and Bugzilla's
     /// code looks up component, keyword, severity and priority names the
-    /// same way. This gate does not close that; issue #330 tracks it, open
-    /// and deferred. What narrows it is an allowlist-shaped create grant
+    /// same way. This gate does not close that; the gap is a documented
+    /// bound (issue #330, closed — stripping or refusing such characters
+    /// was rejected because it would change what the reporter filed). What
+    /// narrows it is an allowlist-shaped create grant
     /// (a create-scoped grant on exact product names ahead of a default
     /// deny): an equivalent spelling can then only be refused, never
     /// admitted, while a denylist create rule stays bypassable by one.
