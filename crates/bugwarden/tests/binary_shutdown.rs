@@ -224,7 +224,7 @@ fn at_level(line: &str, level: &str) -> bool {
 /// post-handshake rows), and a target here is always a module path, so the
 /// needles are the two crates' roots with the space and colon the format
 /// brackets them with — never `rmcp::…`. `bugwarden-core` has no `error!`
-/// site today and is matched anyway, so the count below is the WORKSPACE's
+/// site and is matched anyway, so the count below is the WORKSPACE's
 /// invariant and not one crate's. Only a message carrying one of the
 /// needles itself could forge a match, and no line these rows produce does.
 fn from_bugwarden_at(line: &str, level: &str) -> bool {
@@ -499,12 +499,13 @@ impl Server {
     /// lines: the frame reached rmcp's own tracing too, so a leak that
     /// moved rather than stopped must fail here.
     ///
-    /// Bounded like the other two waits: without the fix the process still
-    /// exits 1, so what fails here is the size and content of the lines,
+    /// Bounded like the other two waits: the process exits 1 either
+    /// way, so what fails here is the size and content of the lines,
     /// not the wait. Stderr is drained BEFORE the wait, unlike the two
-    /// above: the unfixed lines are larger than a pipe, so a `wait()` first
-    /// deadlocks against the child's own blocked write and the assertions
-    /// below never run.
+    /// above: the lines are bounded, but a regression to unbounded
+    /// lines larger than a pipe would deadlock a `wait()`-first order
+    /// against the child's own blocked write, and the assertions
+    /// below would never run.
     async fn assert_bounded_handshake_failure(
         mut self,
         what: &str,
@@ -909,9 +910,9 @@ async fn http_sigterm_cancels_a_live_session() {
 async fn http_sigterm_ends_a_half_sent_request_and_still_flushes_otlp() {
     // #435: axum's graceful shutdown waits for in-flight connections,
     // and hyper's waits for an unfinished request head — which a peer
-    // that never finishes never completes. A half-sent request held the
-    // process until the peer closed it; the graceful wait is now
-    // bounded, so the process exits on the deadline. The deadline warn
+    // that never finishes never completes. The graceful wait is
+    // bounded, so a half-sent request ends on the deadline rather than
+    // holding the process until the peer closes it. The deadline warn
     // is logged at the deadline and only the OTLP shutdown flush can
     // deliver it before the process exits, so the collector receiving
     // it proves the flush still ran rather than the process just
@@ -999,7 +1000,7 @@ async fn http_sigterm_ends_a_half_sent_request_and_still_flushes_otlp() {
         .assert_graceful_exit("http half-sent-request SIGTERM")
         .await;
     // The socket stays open until here: the process exited while the
-    // request was still unfinished, which is the fix.
+    // request was still unfinished.
     drop(half_sent);
 
     // The deadline warn is logged at the deadline and delivered only by
@@ -1168,7 +1169,7 @@ async fn stdio_a_pre_initialize_notification_is_dropped_and_initialize_completes
     // rmcp 3.12.1 (#1506) drops a client notification received before the
     // first request and keeps waiting for the committing request, instead
     // of ending the session with `ExpectedInitializeRequest` — so a
-    // pre-`initialize` notification is no longer a handshake failure this
+    // pre-`initialize` notification is not a handshake failure this
     // build can name. The notification draws no reply at all: the first
     // stdout line is still the `initialize` result, and the handshake
     // completes when `initialize` follows. The method is named nowhere,
@@ -1228,7 +1229,7 @@ async fn stdio_a_hangup_before_initialize_is_classified_not_echoed() {
     // `ConnectionClosed` from a pipe EOF. A read error and this build's
     // own frame-cap refusal reach the same variant;
     // those have their own rows and the reader's flags name them. Its
-    // payload is server-authored today, which is exactly why it must not
+    // payload is server-authored, which is exactly why it must not
     // be echoed either: a `String` on a `#[non_exhaustive]` enum is an
     // upstream bump away from client text.
     let mut server = spawn_stdio();

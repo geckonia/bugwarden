@@ -106,7 +106,7 @@ impl SessionManager for AuditedSessionManager {
     }
 
     /// In-session notifications, `notifications/initialized` included.
-    /// Defensive today and deliberately untested: this build implements no
+    /// Defensive and deliberately untested: this build implements no
     /// notification handler, so no notification produces a record and
     /// deleting this stamp fails nothing. It is here so the first one that
     /// does is anchored rather than silently id-less.
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn stamp_reaches_a_request() {
         // The tool-call shape: without this the in-session records lose
-        // their id entirely, since nothing else carries it any more.
+        // their id entirely, since nothing else carries it.
         let mut message = ClientJsonRpcMessage::request(
             ClientRequest::PingRequest(PingRequest::default()),
             RequestId::Number(1),

@@ -682,12 +682,12 @@ Gotchas specific to the image:
   cancel the transport token and let axum drain. Over stdio both end the
   process immediately (status 0): rmcp reads stdin on a blocking thread
   that cannot be cancelled while a client still holds the pipe, so
-  returning from `main` would hang the runtime the same way the missing
-  handler did. As container PID 1 this is what makes `docker stop` /
+  returning from `main` would hang the runtime the same way. As
+  container PID 1 this is what makes `docker stop` /
   `podman stop` / a Kubernetes SIGTERM a clean exit instead of waiting
   out the runtime grace period and ending in SIGKILL (137). `--init` /
   `init: true` remains useful as defense in depth — it reaps any
-  unexpected child — but it is no longer required for a timely stop.
+  unexpected child — but it is not required for a timely stop.
 
 There is no `HEALTHCHECK`: `/bin` and `/usr/bin` are empty in this base, so
 there is no binary to run one with. Use a TCP check on the port, or an

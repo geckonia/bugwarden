@@ -778,14 +778,14 @@ async fn every_startup_misconfiguration_refuses_before_the_port_is_bound() {
 
 /// Wait for the child's own startup line and return the address it bound.
 ///
-/// The barrier this replaces was a bind-then-drop `free_port()` plus a
-/// connect probe (#222, after #173): a stranger taking the released port
-/// before the child bound it answered that probe *for* the child, so the
-/// barrier passed while the child was dying of `failed to bind`, and the
-/// handshake then hung on a listener that was never the child.
-/// `--port 0` has no window at all — the kernel gives the port to the
-/// process that keeps it — and a line only the child can write is the
-/// readiness proof the probe was not.
+/// `--port 0` plus the child's own startup line is the barrier: the
+/// kernel gives the port to the process that keeps it, and a line only
+/// the child can write proves readiness. A bind-then-drop `free_port()`
+/// plus a connect probe (#222, after #173) leaves a window in which a
+/// stranger taking the released port answers the probe *for* the
+/// child, so the barrier passes while the child is dying of
+/// `failed to bind` and the handshake hangs on a listener that is
+/// never the child.
 async fn bound_addr(child: &mut Child) -> SocketAddr {
     let mut stderr = startup_line::stderr_lines(child);
     let mut log = String::new();

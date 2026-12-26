@@ -535,7 +535,7 @@ async fn the_exported_body_is_the_file_record_byte_for_byte() {
 
 #[tokio::test]
 async fn a_dead_collector_fails_the_sink_and_open_mode_accounts_with_gaps() {
-    // Revised 2026-08-18: a configured collector is load-bearing. Under
+    // A configured collector is load-bearing. Under
     // the `open` fail mode (the stdio default) serving continues — as it
     // does for a failing FILE — but the sink reports failure and the
     // undelivered window lands in `audit_gap` records, never silently.

@@ -1035,8 +1035,8 @@ async fn an_over_long_request_id_is_cut_at_the_sink() {
 }
 
 /// Two rmcp lines that only a raised filter opens, both carrying client
-/// bytes this workspace never formats — which is where a level filter
-/// would have been the wrong fix and the sink is the right one.
+/// bytes this workspace never formats — a level filter is the wrong
+/// fix there; the sink is the right one.
 ///
 /// rmcp logs the whole request at trace and the unparsable line at
 /// debug. The latter is the `message` field itself.

@@ -50,9 +50,10 @@
 //! bugwarden's own `%` fields.
 //!
 //! Parity with `DefaultFields` is a requirement, not a courtesy: a value
-//! under the cap carrying no control bytes must render byte for byte as
-//! it does today, because the operator's own greps and this workspace's
-//! `binary_tracing_caps` needles read those lines. The unit tests below
+//! under the cap carrying no control bytes must render byte for byte
+//! as `DefaultFields` renders it, because the operator's own greps and
+//! this workspace's `binary_tracing_caps` needles read those lines.
+//! The unit tests below
 //! render the same events through both and compare.
 
 use std::fmt;
@@ -272,7 +273,7 @@ impl Visit for CappedVisitor<'_> {
         // `DefaultVisitor` drops them behind the same feature that
         // installs the bridge — so where they exist, the skip does too.
         // `otel::BodyVisitor` still reads `log.target`, because the
-        // export has to know the target the metadata no longer carries.
+        // export has to know the target the metadata does not carry.
         if name.starts_with("log.") {
             return;
         }
@@ -687,8 +688,9 @@ mod tests {
         );
     }
 
-    /// Parity: a value under the cap with no control bytes renders byte
-    /// for byte as it does today, for every shape a field arrives in.
+    /// Parity: a value under the cap with no control bytes renders
+    /// byte for byte as `DefaultFields` renders it, for every shape a
+    /// field arrives in.
     #[test]
     fn every_field_shape_renders_exactly_as_default_fields_renders_it() {
         #[derive(Debug)]

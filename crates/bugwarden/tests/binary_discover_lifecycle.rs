@@ -3,9 +3,9 @@
 //!
 //! Only a process proves this. rmcp reads the stdio lifecycle off the first
 //! frame in `serve_server_with_ct_inner` — code the in-process rows drive
-//! too, but the failure the reporter hit was a *process* one: the probe
-//! stuck a flag on the session's peer, or ended the process outright, and
-//! everything after it was refused -32602 by a binary that looked healthy.
+//! too, but the failure class is a *process* one: the probe sticks a
+//! flag on the session's peer, or ends the process outright, and
+//! everything after it is refused -32602 by a binary that looks healthy.
 //! So both chains are driven end to end over real pipes, including the exit
 //! code, which no in-process test observes.
 //!
@@ -244,11 +244,8 @@ async fn a_served_probe_leaves_the_legacy_handshake_intact() {
 
 #[tokio::test]
 async fn a_probe_with_no_meta_refuses_the_request_not_the_process() {
-    // On main this frame was answered and then ended the process with
-    // `ExpectedInitializeRequest` (exit 1), so the client's `initialize`
-    // read EOF. The refusal text is rmcp's own and unchanged; what the fix
-    // changes is that the session survives it — and that the process still
-    // exits 0 when the peer hangs up for real.
+    // The refusal text is rmcp's own, and the session survives it:
+    // the process exits 0 when the peer hangs up for real.
     let mut server = Server::spawn();
     let probe = server
         .call(
@@ -284,11 +281,10 @@ async fn a_probe_with_no_meta_refuses_the_request_not_the_process() {
 
 #[tokio::test]
 async fn a_probe_still_commits_nothing_that_a_declaring_request_does_not() {
-    // The guard the fix must not weaken, at binary level: rmcp's
-    // per-request lifecycle is still chosen by the first `_meta`-carrying
-    // request, and rmcp's gate still refuses one that drops the `_meta`
-    // afterwards. A wrapper that had relaxed anything past discover serves
-    // the second listing instead.
+    // At binary level: rmcp's per-request lifecycle is chosen by the
+    // first `_meta`-carrying request, and rmcp's gate refuses one
+    // that drops the `_meta` afterwards. A wrapper that had relaxed
+    // anything past discover serves the second listing instead.
     let mut server = Server::spawn();
     server.call(go_sdk_discover(1, "2026-07-28")).await;
     let declared = server
@@ -323,7 +319,7 @@ async fn a_probe_only_client_hangs_up_cleanly() {
     // for a first COMMITTING frame when stdin ends, and calls that
     // `ConnectionClosed` rather than a clean close
     // (`service/server.rs:435, 571`). `main` reads it as the hangup it is
-    // — exit 0, as before #267 and as for every other peer that just
+    // — exit 0 (#267), as for every other peer that just
     // leaves — whether the probe was served or refused.
     for probe in [
         go_sdk_discover(1, "2026-07-28"),

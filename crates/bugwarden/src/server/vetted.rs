@@ -1,5 +1,5 @@
-//! Vetted serve values: the choke point between the migrated guard
-//! pipelines and the client.
+//! Vetted serve values: the choke point between the guard pipelines
+//! and the client.
 //!
 //! A bug-carrying tool result reaches the client only as a [`Vetted`],
 //! through [`serve`]. `Vetted` can be built only in this module, by the
@@ -74,7 +74,7 @@ pub(crate) struct Vetted(Vec<ContentBlock>);
 
 impl Vetted {
     /// Build a vetted result from a JSON value: one compact-JSON text
-    /// block, the same shape [`ok_json`] used to produce.
+    /// block.
     fn json(value: Value) -> Self {
         Self(vec![ContentBlock::text(
             serde_json::to_string(&value).unwrap_or_else(|_| value.to_string()),
@@ -222,8 +222,8 @@ pub(crate) struct CommentWindow {
 }
 
 /// Note a `Refused` verdict on the scope's audit cell, if any: the
-/// pipeline-local form of the server's `note_refused`, which reads the
-/// cell from the request context the pipelines no longer take.
+/// pipeline-local form of the server's `note_refused`, reading the cell
+/// from the scope.
 fn note_refused(scope: &CallScope<'_>) {
     if let Some(cell) = scope.audit() {
         cell.note_verdict(Verdict::Refused);

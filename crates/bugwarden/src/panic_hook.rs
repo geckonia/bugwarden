@@ -6,8 +6,8 @@
 //! any unwinding. Over the stdio transport fd 2 is the pipe the MCP host
 //! handed this process, so that payload goes to the PEER rather than to an
 //! operator — whatever the panicking code happened to format into it. No
-//! production panic site formats client text or the API key into a payload
-//! today (the #253 security review audited every `expect`, `unwrap`,
+//! production panic site formats client text or the API key into a
+//! payload (the #253 security review audited every `expect`, `unwrap`,
 //! `panic!` and index site in both crates, and every std payload one of
 //! them could produce is integers-only), so this hook closes the channel
 //! before the first `expect(&format!(..))` opens it silently, not to
@@ -19,19 +19,19 @@
 //! What it never touches is the payload — not its text, not its type
 //! name, not its length, the same rule `server::handler_panicked` follows
 //! for the reply (I12). The backtrace goes with it: `RUST_BACKTRACE` is
-//! read by the DEFAULT hook, which no longer runs, so `location` is the
+//! read by the DEFAULT hook, which does not run, so `location` is the
 //! whole of what makes a line actionable. It can name a dependency's
 //! registry path (`…/registry/src/…/rmcp-*/src/…`) as readily as one of
 //! this workspace's files, which is exactly what an operator forwarding
 //! the line needs to see.
 //!
-//! **Visibility is now the operator's to set.** The event carries this
+//! **Visibility is the operator's to set.** The event carries this
 //! module as its target and goes through the same `EnvFilter` as every
 //! other diagnostic, so a panic is reported when the filter admits it and
 //! not otherwise: at the default `info` and at `warn` every panic is on
 //! stderr, at `error` only the process's first, at `off` none. That is the
-//! design and not a regression — an unconditional write to fd 2 was the
-//! defect, because over stdio that descriptor is the peer's. An operator
+//! design: an unconditional write to fd 2 would land on the peer's
+//! descriptor over stdio. An operator
 //! who wants a quiet log and every panic anyway raises this one target:
 //! `RUST_LOG=error,bugwarden::panic_hook=warn`. `tests/panic_hook.rs`
 //! pins all three behaviours on a real child process's stderr.
@@ -41,7 +41,7 @@
 //! a client cannot repeat at will; a per-request failure a client can
 //! cause on demand is WARN — the level six of `server.rs`'s eight
 //! upstream-failure lines already use (`download_attachment`'s two are
-//! `debug!`), and the level `dispatch`'s recovery line became. A panic is
+//! `debug!`), and the level of `dispatch`'s recovery line. A panic is
 //! a server bug an operator must learn about — once. So the first panic of
 //! the process's life is ERROR and every later one is WARN, same text and
 //! same fields either way: the second and every later panic is the same
@@ -82,7 +82,7 @@
 //! - **A panic on the hook's own event path aborts.** Whatever raises it —
 //!   the fmt layer, `CappedFields`, the OTLP layer, the writer — is
 //!   `PanicInHook`, and what std prints before aborting is the NESTED
-//!   panic's location and payload, not the original's. Remote today,
+//!   panic's location and payload, not the original's. Remote,
 //!   because the two production formatters on that path have no panic site
 //!   and this event's own fields are infallible `Display`s; a bound, not a
 //!   promise.
@@ -94,7 +94,7 @@
 //!   selects std's, `parking_lot` being absent from this lock file) taken
 //!   twice on one thread, before the unwind that would release the write
 //!   guard. Measured: the thread hangs — neither a line nor an abort.
-//!   Remote today because neither crate here creates a span or calls
+//!   Remote because neither crate here creates a span or calls
 //!   `Span::record`, and rmcp calls neither either; the span that IS in
 //!   scope for a handler's lines is rmcp's `serve_inner`, whose extensions
 //!   are write-held only while it is being created.
@@ -169,7 +169,7 @@ impl fmt::Display for Site<'_> {
 /// which has no subscriber to route it to.
 ///
 /// Replacing the default hook is the point, not a side effect: what closes
-/// the peer-visible channel is that std no longer writes the payload to
+/// the peer-visible channel is that std does not write the payload to
 /// fd 2 at panic time. Calling it twice replaces the hook with an
 /// equivalent one and keeps the process's first-panic flag, so the
 /// ERROR-then-WARN rule is about the PROCESS's panics, not about the

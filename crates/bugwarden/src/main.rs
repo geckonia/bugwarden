@@ -51,8 +51,8 @@ async fn main() -> anyhow::Result<()> {
     // #266, #275): every field of every line, ours and rmcp's alike, is
     // cut at 1024 chars and has every control character and every
     // mandatory line break escaped — C0, DEL, C1 and U+2028/U+2029
-    // — whatever this filter says. LF is in that set, so a field can
-    // no longer end this line and open one of its own.
+    // — whatever this filter says. LF is in that set, so a field
+    // cannot end this line and open one of its own.
     let registry = tracing_subscriber::registry()
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .with(
@@ -96,12 +96,12 @@ async fn main() -> anyhow::Result<()> {
         cli.checked_allowed_hosts()?;
     }
 
-    // Which audit sinks this deployment runs (issue #31, revised
-    // 2026-08-18): file, OTLP, both, or none. Resolved here — pure
+    // Which audit sinks this deployment runs (issue #31): file, OTLP,
+    // both, or none. Resolved here — pure
     // configuration, no file touched — so the two ambiguous spellings
     // (an endpoint with no file decision, `none` with no endpoint) refuse
     // startup before any network or filesystem work. The sinks themselves
-    // open after the preflight, below, exactly as before.
+    // open after the preflight, below.
     let sinks = select_sinks(cli.audit_config.as_deref(), otel_config.is_some())?;
 
     // The audit document itself, parsed here — still pure: reading and
@@ -292,7 +292,7 @@ async fn main() -> anyhow::Result<()> {
                     result = server.serve(transport) => match result {
                         Ok(service) => service,
                         // A probe-only client is a peer hangup, not a
-                        // serving failure: exit 0, as before #267. Not a
+                        // serving failure: exit 0 (#267). Not a
                         // refused frame or a failed read though — those
                         // close the same way and must stay a failure exit.
                         Err(rmcp::service::ServerInitializeError::ConnectionClosed(_))
@@ -541,9 +541,9 @@ const GRACEFUL_SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::fro
 /// (`service/server.rs:435`), but it is typed `String` on a
 /// `#[non_exhaustive]` enum, so it is classified rather than echoed.
 ///
-/// What that costs, deliberately: `TransportError` used to show the
-/// underlying `io::Error` (`Broken pipe (os error 32)`), which is
-/// server-side I/O and carries no client bytes. It is dropped anyway,
+/// What that costs, deliberately: `TransportError`'s underlying
+/// `io::Error` (`Broken pipe (os error 32)`) is server-side I/O and
+/// carries no client bytes. It is dropped anyway,
 /// because a per-variant exception is the thing that erodes — the payload
 /// is a `DynamicTransportError` whose contents are the transport's to
 /// choose, on an enum upstream may extend.

@@ -1,7 +1,7 @@
 //! OTLP export of the audit stream and of the server's own diagnostics
 //! (issue #31).
 //!
-//! Revised 2026-08-18: a configured collector is a LOAD-BEARING audit
+//! A configured collector is a LOAD-BEARING audit
 //! sink, not a best-effort copy. Delivery is proven at startup
 //! ([`Pipeline::probe`], bounded retry, refusing to serve on failure) and
 //! watched while serving: a delivery failure or a refused record marks
@@ -2509,7 +2509,7 @@ mod tests {
     fn attribute_integers_survive_the_signed_varint_extremes() {
         // `int_value` is a proto3 `int64`; `wire` reaches it by casting to
         // u64, which is what makes a negative a ten-byte varint rather than
-        // a wrong one. Nothing in the audit stream is negative today —
+        // a wrong one. Nothing in the audit stream is negative —
         // `bugwarden.seq` counts up and `bugwarden.response_bytes` is
         // clamped — so this pins the cast before something needs it.
         for value in [0i64, 1, -1, 127, 128, -128, i64::MAX, i64::MIN] {

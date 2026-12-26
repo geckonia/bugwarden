@@ -13,7 +13,7 @@
 #              missed, at the price of re-reading what it did not (see
 #              `start_at` below) — and it is what turns the log into a
 #              tamper-evident record: once the lines are off the host, the
-#              host can no longer rewrite its own history. Slower, and
+#              host cannot rewrite its own history. Slower, and
 #              blind to whatever the file has already rotated away.
 #
 # Run both. They carry the same records — the exported body IS the file

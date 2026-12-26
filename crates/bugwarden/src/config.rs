@@ -25,8 +25,8 @@ pub enum Transport {
 // bare `about` attribute below): with a single-paragraph doc comment clap
 // derives no long_about. Keep this comment to ONE paragraph mirroring that
 // description — a second paragraph resurrects the whole comment as
-// long_about in `--help`, which is how the I12 Debug-redaction note once
-// leaked there (that note lives on the `Debug` impl below).
+// long_about in `--help`. The I12 Debug-redaction note lives on the
+// `Debug` impl below, outside this comment.
 #[derive(Parser)]
 #[command(name = "bugwarden", version, about)]
 pub struct Cli {

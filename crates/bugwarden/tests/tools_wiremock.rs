@@ -1538,7 +1538,7 @@ async fn mount_search(mock: &MockServer, rows: Vec<Value>) {
     Mock::given(method("GET"))
         .and(path("/rest/bug"))
         .respond_with(move |req: &wiremock::Request| {
-            // A short page is no longer end-of-results, so past offset 0 the
+            // A short page is not end-of-results, so past offset 0 the
             // scan must see an empty page or it replays `rows` up to the
             // request bound.
             let q: std::collections::HashMap<_, _> = req.url.query_pairs().collect();
@@ -2741,10 +2741,9 @@ async fn update_fields_see_also_targets_respect_the_guard() {
 
 #[tokio::test]
 async fn update_fields_still_rejects_non_cf_custom_keys() {
-    // I7 unchanged by the widening: `see_also` has a named param now, and
-    // as a custom_fields key it still errors before Bugzilla is contacted —
-    // the named params did not open a smuggling path through the generic
-    // updater.
+    // I7: `see_also` has a named param, and as a custom_fields key
+    // it errors before Bugzilla is contacted — the named params do
+    // not open a smuggling path through the generic updater.
     let mock = MockServer::start().await;
     let client = client_for("", &mock).await;
     let result = call(
@@ -2852,7 +2851,7 @@ async fn update_bug_status_with_resolution_sends_both() {
 
 #[tokio::test]
 async fn update_bug_status_closed_without_resolution_reaches_upstream() {
-    // There is no local CLOSED pre-check any more: the request reaches
+    // There is no local CLOSED pre-check: the request reaches
     // Bugzilla, which is free to accept or reject it (missing_resolution).
     let mock = MockServer::start().await;
     mount_classify(&mock, world_readable_bug(7)).await;
@@ -4816,7 +4815,7 @@ async fn bug_info_projection_drops_link_fields_before_the_disclosure_fetch() {
 #[tokio::test]
 async fn bug_info_projected_link_fields_are_still_scrubbed() {
     // The contrast case: a link field that IS projected in goes through
-    // I14 scrubbing exactly as before — bug 9 is policy-hidden upstream
+    // I14 scrubbing — bug 9 is policy-hidden upstream
     // (absent from its classify response), so it must not be named.
     let mut bug = detailed_bug(7);
     bug["blocks"] = json!([9]);

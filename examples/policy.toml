@@ -224,12 +224,12 @@ products = ["GNOME*", "KDE*"]
 # rule first and are therefore read-only through this server under this
 # example.
 #
-# This rule is an EXPLICIT OPT-IN even where identity resolves cleanly — an
-# operator who does not want it simply leaves it commented out and keeps
-# today's behaviour. In particular, a deployment whose clients share one
-# service-account API key should NOT enable this rule: there, "created by
-# me" means "created by the service account", a set of bugs no individual
-# user has a personal claim to.
+# This rule is an EXPLICIT OPT-IN even where identity resolves cleanly —
+# an operator who does not want it simply leaves it commented out and
+# keeps the behaviour without it. In particular, a deployment whose
+# clients share one service-account API key should NOT enable this
+# rule: there, "created by me" means "created by the service account",
+# a set of bugs no individual user has a personal claim to.
 #
 # The `operations = ["access"]` scope matters: the create gate treats a
 # prospective bug as created by the caller (the account filing a bug IS its

@@ -2461,7 +2461,7 @@ products = ["SUSE*"]
 
     #[test]
     fn classify_identity_unknown_denies_for_deny_and_restrict_alike() {
-        // The I4 machinery, unchanged and uniform: a consulted rule whose
+        // The I4 machinery is uniform: a consulted rule whose
         // created_by_me criterion cannot be decided denies the bug whatever
         // the rule's action. Resolving identity-unknown as "criterion
         // fails" instead would let a created_by_me deny rule be dodged by
@@ -3312,8 +3312,8 @@ capabilities = ["summary", "create", "attach", "move"]
             other => panic!("create-scoped rule must be invisible to access, got {other:?}"),
         }
 
-        // The SAME rule without `operations` keeps the pre-scoping
-        // behaviour: consulted, undecidable, and fail closed (I4) unchanged.
+        // The SAME rule without `operations` is consulted,
+        // undecidable, and fails closed (I4).
         let unscoped = Policy::from_toml_str(concat!(
             "default_action = \"allow\"\n",
             "[[rule]]\nname = \"filers\"\naction = \"restrict\"\n",
