@@ -19,6 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: geckonia/shared-ci-actions/cache-prune@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/cache-prune@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           token: ${{ github.token }}

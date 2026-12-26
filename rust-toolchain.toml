@@ -1,6 +1,6 @@
 # Pinned toolchain for reproducible local checks. Keep in sync with the CI
 # toolchain inputs that name this channel and with the Dockerfile's
-# RUST_VERSION pin, which scripts/toolchain-drift.sh compares against
+# RUST_VERSION pin, which the shared toolchain-drift action compares against
 # this channel.
 # rust-msrv uses the workspace MSRV from Cargo.toml, which currently
 # matches this pin; rust-beta deliberately differs.

@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - id: filter
-        uses: geckonia/shared-ci-actions/paths-filter@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+        uses: geckonia/shared-ci-actions/paths-filter@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
 
   scan-rust:
     name: Analyze (rust)
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/codeql@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/codeql@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           language: rust
           build-mode: none
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: geckonia/shared-ci-actions/codeql@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/codeql@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           language: actions
           build-mode: none

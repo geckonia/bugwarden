@@ -49,7 +49,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Tags are bare versions, no "v" prefix (see release.yml); a
       # pre-release tag skips the bump inside the shared action.
-      - uses: geckonia/shared-ci-actions/post-release-bump@a7424b4f38157a68e557bfd982ba442940e747ff # v3.2.0
+      - uses: geckonia/shared-ci-actions/post-release-bump@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
         with:
           token: ${{ secrets.BUMP_PAT }}
           released: ${{ github.event.workflow_run.head_branch }}
