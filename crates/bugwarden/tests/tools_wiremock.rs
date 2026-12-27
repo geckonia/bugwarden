@@ -2785,6 +2785,7 @@ async fn update_fields_all_empty_call_errors_without_calling_bugzilla() {
             "whiteboard": "",
             "keywords_add": [],
             "see_also_remove": [],
+            "clear_fields": [],
         }),
     )
     .await;
@@ -2806,6 +2807,57 @@ async fn sole_put_body(mock: &MockServer) -> Value {
         .find(|r| r.method == wiremock::http::Method::PUT)
         .map(|r| serde_json::from_slice(&r.body).expect("PUT body is JSON"))
         .expect("one PUT reached the mock")
+}
+
+#[tokio::test]
+async fn update_fields_clear_fields_blanks_url_and_whiteboard() {
+    // Clearing is explicit: clear_fields names the fields, and the PUT
+    // carries them blank. A clear-only call counts as specifying a field.
+    let mock = MockServer::start().await;
+    mount_classify(&mock, world_readable_bug(7)).await;
+    mount_update_put(&mock, json!({ "url": "", "whiteboard": "" })).await;
+    let client = client_for("", &mock).await;
+    let result = call(
+        &client,
+        "update_bug_fields",
+        json!({ "bug_id": 7, "url": "", "clear_fields": ["whiteboard", "url", "url", ""] }),
+    )
+    .await;
+    assert!(!is_error(&result), "result: {}", text_of(&result));
+    assert_eq!(
+        sole_put_body(&mock).await,
+        json!({ "url": "", "whiteboard": "" })
+    );
+}
+
+#[tokio::test]
+async fn update_fields_clear_fields_refuses_unclearable_and_conflicting() {
+    // Only url/whiteboard may be blanked; anything else, and a field both
+    // set and cleared, refuses before Bugzilla is contacted.
+    let mock = MockServer::start().await;
+    let client = client_for("", &mock).await;
+    for (args, expected) in [
+        (
+            json!({ "bug_id": 7, "clear_fields": ["summary"] }),
+            "Field 'summary' cannot be cleared: clear_fields accepts only 'url' and 'whiteboard'",
+        ),
+        (
+            json!({ "bug_id": 7, "clear_fields": ["cf_fixed_in"] }),
+            "Field 'cf_fixed_in' cannot be cleared: clear_fields accepts only 'url' and 'whiteboard'",
+        ),
+        (
+            json!({ "bug_id": 7, "whiteboard": "triaged", "clear_fields": ["whiteboard"] }),
+            "Field 'whiteboard' is both set and cleared: give one or the other",
+        ),
+    ] {
+        let result = call(&client, "update_bug_fields", args).await;
+        assert!(is_error(&result));
+        assert_eq!(text_of(&result), expected);
+    }
+    assert!(
+        mock.received_requests().await.unwrap().is_empty(),
+        "clear_fields refusals must not contact Bugzilla"
+    );
 }
 
 #[tokio::test]

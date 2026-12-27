@@ -693,6 +693,7 @@ const PARAM_ALLOWLIST: &[&str] = &[
     "bug_id",
     "bug_ids",
     "cc_email",
+    "clear_fields",
     "component",
     "content_type",
     "depends_on_add",
@@ -3154,6 +3155,12 @@ pub struct UpdateBugFieldsParams {
     /// Target milestone (instance-specific vocabulary).
     #[serde(default)]
     pub target_milestone: Option<String>,
+    /// Named fields to clear (blank): only "url" and "whiteboard" may be
+    /// cleared. Explicit because an empty string in a named field means
+    /// "not this field" (clients that fill in every param send those), so
+    /// it cannot also mean "clear it".
+    #[serde(default)]
+    pub clear_fields: Option<Vec<String>>,
     /// Keywords to add.
     #[serde(default)]
     pub keywords_add: Option<Vec<String>>,
@@ -4721,7 +4728,7 @@ impl BugWarden {
     }
 
     #[tool(
-        description = "Update bug fields: priority, severity, resolution, summary, url, whiteboard, version, target_milestone, keywords (add/remove), see_also (add/remove; values are bug URLs), and custom 'cf_*' fields. All fields are optional, but at least one must be specified. Empty strings and empty lists in the named fields are ignored; clearing a named field is not supported. Custom field names must start with 'cf_' (e.g. {\"cf_fixed_in\": \"1.2.3\"}); a custom field that holds a bug id takes a numeric bug id, which must be accessible through this server, or an empty value to clear it.",
+        description = "Update bug fields: priority, severity, resolution, summary, url, whiteboard, version, target_milestone, keywords (add/remove), see_also (add/remove; values are bug URLs), and custom 'cf_*' fields. All fields are optional, but at least one must be specified. Empty strings and empty lists in the named fields are ignored; to blank the url or whiteboard, name it in clear_fields (only 'url' and 'whiteboard' may be cleared, and a field may not be both set and cleared in one call). Custom field names must start with 'cf_' (e.g. {\"cf_fixed_in\": \"1.2.3\"}); a custom field that holds a bug id takes a numeric bug id, which must be accessible through this server, or an empty value to clear it.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -4749,6 +4756,7 @@ impl BugWarden {
             whiteboard = p.whiteboard.is_some(),
             version = p.version.is_some(),
             target_milestone = p.target_milestone.is_some(),
+            clear_fields = p.clear_fields.as_ref().map_or(0, Vec::len),
             keywords_add = p.keywords_add.as_ref().map_or(0, Vec::len),
             keywords_remove = p.keywords_remove.as_ref().map_or(0, Vec::len),
             see_also_add = p.see_also_add.as_ref().map_or(0, Vec::len),
@@ -4775,6 +4783,37 @@ impl BugWarden {
             if let Some(v) = value.as_deref().filter(|s| !s.is_empty()) {
                 payload.insert(field.to_string(), json!(v));
             }
+        }
+        // Clearing is explicit (clear_fields), never an empty string: an
+        // empty named value means "not this field" for clients that fill
+        // in every param, so it cannot also mean "blank it", and null is
+        // indistinguishable from absent. Only the free-text url/whiteboard
+        // may be blanked; every other named field is vocabulary Bugzilla
+        // validates (or, for summary, refuses empty), so naming one here
+        // refuses at zero requests rather than forwarding a guess. A field
+        // both set and cleared is ambiguous and refuses the same way.
+        let mut cleared: BTreeSet<&str> = BTreeSet::new();
+        for field in p.clear_fields.iter().flatten().filter(|f| !f.is_empty()) {
+            let set_value = match field.as_str() {
+                "url" => &p.url,
+                "whiteboard" => &p.whiteboard,
+                _ => {
+                    note_refused(&ctx);
+                    return Ok(err_text(format!(
+                        "Field '{field}' cannot be cleared: clear_fields accepts only 'url' and 'whiteboard'"
+                    )));
+                }
+            };
+            if set_value.as_deref().is_some_and(|v| !v.is_empty()) {
+                note_refused(&ctx);
+                return Ok(err_text(format!(
+                    "Field '{field}' is both set and cleared: give one or the other"
+                )));
+            }
+            cleared.insert(field.as_str());
+        }
+        for field in cleared {
+            payload.insert(field.to_string(), json!(""));
         }
         if let Some(keywords) = list_change(p.keywords_add.as_ref(), p.keywords_remove.as_ref()) {
             payload.insert("keywords".to_string(), keywords);
