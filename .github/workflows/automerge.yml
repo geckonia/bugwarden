@@ -3,7 +3,7 @@ name: automerge
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
@@ -50,7 +50,7 @@ jobs:
     steps:
       # Minor/patch only, rmcp never (design-stamp), human commits
       # never, stale flag cleared when eligibility flips.
-      - uses: geckonia/shared-ci-actions/dependabot-automerge@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/dependabot-automerge@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           mode: enable
           token: ${{ github.token }}
@@ -73,7 +73,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: geckonia/shared-ci-actions/dependabot-automerge@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/dependabot-automerge@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           mode: revoke
           token: ${{ github.token }}

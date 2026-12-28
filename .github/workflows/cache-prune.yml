@@ -14,11 +14,20 @@ on:
 permissions:
   actions: write
 
+# Scheduled and manual runs share one concurrency group with
+# queue: max, so a dispatch queues behind a pending weekly
+# run instead of replacing it; cancel-in-progress: false
+# alone protects only the running run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   prune:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: geckonia/shared-ci-actions/cache-prune@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/cache-prune@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           token: ${{ github.token }}

@@ -54,7 +54,7 @@ jobs:
       # shared freshness action installs its pinned cargo-deny and
       # adds no --all-features; deny.toml's [graph] owns feature
       # selection.
-      - uses: geckonia/shared-ci-actions/freshness@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/freshness@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           checks: deny
           deny-args: check advisories

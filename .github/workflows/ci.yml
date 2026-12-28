@@ -5,17 +5,27 @@ on:
     branches: [main]
     tags: ['**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
+# A newer pull request or branch run, main included, cancels
+# the superseded run on the same ref: the newest main tree
+# contains every earlier merge, so adjudicating it alone is
+# enough. Scheduled, tag, and release runs get a per-run
+# group, so they never cancel or queue behind another run.
 concurrency:
-  # PR runs share a group and cancel superseded runs. Main and
-  # tag runs get a per-run group and always finish.
   group: >-
-    ${{ github.workflow }}-${{ github.ref }}-${{
-    (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/'))) && 'shared' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) }}
+    ${{ github.workflow }}-${{ github.ref }}${{
+    !(github.event_name == 'pull_request' ||
+    (github.event_name == 'push' &&
+    !startsWith(github.ref, 'refs/tags/'))) &&
+    format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' ||
+    (github.event_name == 'push' &&
+    !startsWith(github.ref, 'refs/tags/')) }}
 
 jobs:
   rust:
@@ -60,7 +70,7 @@ jobs:
       - name: Rust checks
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/rust-checks@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -93,7 +103,7 @@ jobs:
       - name: Toolchain drift
         id: toolchain
         continue-on-error: true
-        uses: geckonia/shared-ci-actions/toolchain-drift@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/toolchain-drift@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
       - name: Compare DESIGN.md version stamps with Cargo.lock's rmcp
         id: design-stamp
         continue-on-error: true
@@ -171,7 +181,7 @@ jobs:
       - name: cargo-deny
         # deny.toml's [graph] owns feature selection (all-features
         # there), so the shared action's all-features stays false.
-        uses: geckonia/shared-ci-actions/rust-deny@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/rust-deny@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
       # Regenerate the committed man page and shell completions
       # from the clap CLI and fail if they drift. Last step in
       # the job: in-place regeneration rewrites the asset
@@ -183,7 +193,7 @@ jobs:
       # an asset the generator no longer emits surfaces as a
       # deletion instead of shipping stale.
       - name: Assets drift
-        uses: geckonia/shared-ci-actions/assets-drift@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/assets-drift@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -193,6 +203,8 @@ jobs:
           mode: in-place
 
   rust-macos:
+    name: ${{ github.event.pull_request.draft && 'rust-macos (draft)' || 'rust-macos' }}
+    if: ${{ !github.event.pull_request.draft }}
     # Portability check on macOS (Apple Silicon, aarch64-apple-darwin): build
     # and test the workspace so the platform stays viable for release
     # binaries. Kept lean (no fmt — formatting is platform-independent and
@@ -225,7 +237,7 @@ jobs:
           workspaces: . -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust checks
-        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/rust-checks@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         id: checks
         with:
           # Own Cache cargo step above; the shared cache stays off.
@@ -239,14 +251,18 @@ jobs:
 
   # The macOS verdict carries the required status check for the
   # macOS leg: a checks failure fails it, a runner cancellation
-  # warns and passes.
+  # warns and passes. On a draft pull request the macOS leg
+  # skips and the verdict reports under a draft-suffixed name,
+  # so a draft run never passes the required check;
+  # ready_for_review re-triggers both under the plain names.
   rust-macos-verdict:
+    name: ${{ github.event.pull_request.draft && 'rust-macos-verdict (draft)' || 'rust-macos-verdict' }}
     needs: rust-macos
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: geckonia/shared-ci-actions/gate@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/gate@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           results: success
           infra-results: >-
@@ -305,7 +321,7 @@ jobs:
       - name: Rust checks (beta)
         env:
           RUSTDOCFLAGS: -D warnings
-        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/rust-checks@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -316,6 +332,8 @@ jobs:
           extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
 
   rust-msrv:
+    name: ${{ github.event.pull_request.draft && 'rust-msrv (draft)' || 'rust-msrv' }}
+    if: ${{ !github.event.pull_request.draft }}
     # Compile with the minimum supported Rust version (rust-version in
     # Cargo.toml) so MSRV cannot silently drift.
     runs-on: ubuntu-latest
@@ -330,7 +348,7 @@ jobs:
       # action only sets the rustup default, which
       # rust-toolchain.toml outranks, and an ambient
       # RUSTUP_TOOLCHAIN outranks the toml in turn.
-      - uses: geckonia/shared-ci-actions/read-rust-version@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/read-rust-version@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         id: msrv
       - name: Install Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c  # master
@@ -371,7 +389,7 @@ jobs:
       # generator rides the extra check leg of the same rust-checks
       # call, same split as the rust job.
       - name: Rust checks (MSRV)
-        uses: geckonia/shared-ci-actions/rust-checks@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+        uses: geckonia/shared-ci-actions/rust-checks@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
@@ -412,6 +430,7 @@ jobs:
               - 'scripts/**'
 
   docker:
+    name: ${{ github.event.pull_request.draft && 'docker (draft)' || 'docker' }}
     # Builds the image and then RUNS it. `push: false` alone only proved the
     # image still assembles: nothing started it, so the BCI-micro base, the
     # 65532 uid, the ENV defaults and the BUGWARDEN_POLICY refuse-to-start
@@ -420,7 +439,7 @@ jobs:
     # architectures against the digests it pushed; amd64 here, on a locally
     # loaded image, is the rehearsal every docker-touching PR gets.
     needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    if: needs.changes.outputs.docker == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -443,7 +462,7 @@ jobs:
       # a release off restored build state, the same rule the
       # rust cache steps follow. The release build stays
       # hermetic and uncached in release.yml.
-      - uses: geckonia/shared-ci-actions/docker-build@a38400abff9932a0f6af988094ad3c224247b3fc # v3.3.0
+      - uses: geckonia/shared-ci-actions/docker-build@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
         with:
           context: .
           platforms: linux/amd64
