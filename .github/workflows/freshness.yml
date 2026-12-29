@@ -22,7 +22,7 @@ permissions:
 # Weekly + manual: one freshness check at a time, and a hand-fired
 # run finishes rather than being cancelled by the next cron.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   # queue: max keeps a pending run instead of replacing it;
   # cancel-in-progress: false alone protects only the running run.
   cancel-in-progress: false

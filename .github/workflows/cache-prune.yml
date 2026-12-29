@@ -19,7 +19,7 @@ permissions:
 # run instead of replacing it; cancel-in-progress: false
 # alone protects only the running run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
   queue: max
 
