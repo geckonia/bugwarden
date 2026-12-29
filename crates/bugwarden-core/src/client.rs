@@ -1520,6 +1520,40 @@ mod tests {
         );
     }
 
+    /// Display is the sanitized source error text alone; Debug names
+    /// the status seen before the body failed plus the source. An empty
+    /// rendering would leave a body-read failure indistinguishable in a
+    /// log from no error, and failure_info classes it Transport with
+    /// that status, never as a retried timeout/connect.
+    #[test]
+    fn body_read_error_display_and_debug_name_source_and_status() {
+        let source = reqwest::Client::new()
+            .get("not a url")
+            .build()
+            .expect_err("an invalid URL must fail to build")
+            .without_url();
+        let display = source.to_string();
+        let debug = format!("{source:?}");
+        assert!(!display.is_empty());
+        let err = BodyReadError {
+            http_status: 503,
+            source,
+        };
+        assert_eq!(err.to_string(), display);
+        assert_eq!(
+            format!("{err:?}"),
+            format!("BodyReadError {{ http_status: 503, source: {debug} }}")
+        );
+        assert_eq!(
+            failure_info(&anyhow::Error::new(err)),
+            FailureInfo {
+                class: FailureClass::Transport,
+                http_status: Some(503),
+                bugzilla_code: None,
+            }
+        );
+    }
+
     /// Only a 429 is a transient completed exchange. A 5xx can depend on
     /// what was asked for, so it — like every 4xx and every success — is
     /// returned after one attempt.
