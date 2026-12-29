@@ -1,11 +1,11 @@
 # CodeQL code scanning.
 #
-# Runs on every PR, on push to main, and weekly. Findings appear
-# in the Security tab and fail the PR through the CodeQL check.
-# Draft pull requests skip both scans, under draft-suffixed job
-# names so a skipped scan never reports under the required
-# Analyze (rust) / Analyze (actions) names; ready_for_review
-# re-triggers them under the plain names. On a
+# Runs on every non-draft PR, on push to main, and weekly.
+# Draft pull requests skip both scans without reporting the
+# required Analyze (rust) / Analyze (actions) check names,
+# and ready_for_review runs them again; the name overrides
+# keep the skipped jobs distinct. Findings appear in the
+# Security tab and fail the PR through the CodeQL check. On a
 # documentation-only ready PR the rust job runs with its scan
 # steps skipped, so the required check still reports; a mixed
 # or unclassified diff scans. The actions scan runs on every
