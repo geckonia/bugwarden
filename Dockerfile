@@ -11,7 +11,7 @@
 # runners, and a tag republished between them would build each from
 # different base contents. Dependabot's docker ecosystem bumps the
 # digests weekly.
-FROM registry.opensuse.org/opensuse/tumbleweed:latest@sha256:2666dec6d9833a53a5b27980f030cd5c2caadaca2728af3c5ad2c1bb214e7e09 AS build
+FROM registry.opensuse.org/opensuse/tumbleweed:latest@sha256:dc4f3528c07a5fb8813f046c35ff11cdf5ec4f5fff23bc51d98bb51df8df9b4d AS build
 ARG RUST_VERSION=1.100.1
 # gcc for aws-lc-sys (the rustls crypto provider compiles C from
 # source), cmake plus a make generator for its build, rustup for
