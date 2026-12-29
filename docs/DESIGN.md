@@ -73,7 +73,7 @@ Dependency direction: `bugwarden -> bugwarden-core`, never the reverse.
   with an independent reason to believe the bug should be accessible —
   widened to every call completing in its one reply with nothing to
   poll and read-back-before-re-issuing on a write failure or client
-  timeout (#315).
+  timeout.
 - **I3** Search filtering is silent: counts of dropped/filtered results are
   never returned to the client (server-side debug logging is fine).
 - **I4** Fail closed: classification-fetch failure, bug absent from the
@@ -205,7 +205,7 @@ Dependency direction: `bugwarden -> bugwarden-core`, never the reverse.
    private attachment metadata, and private attachment content alike; on a
    content download a MISSING flag counts as private (I4). Default policy (no file) has
    `allow_private_comments = false` — private data is strictly opt-in.
-   The BMO `comment_count` tally is always dropped (#340): it counts
+   The BMO `comment_count` tally is always dropped: it counts
    every comment with no privacy filter, so serving it beside the
    filtered comment list would disclose how many private comments a
    bug has.
@@ -913,7 +913,7 @@ query param `api_key={key}`. Always `Accept: application/json`.
 The two placements are not interchangeable dialects of one form: stock
 Bugzilla honours the query parameter (under both the `api_key` and
 `Bugzilla_api_key` names). BMO still accepts it, but documents it as
-deprecated — a stopgap for old callers; the forms it supports are its
+deprecated for old callers; the forms it supports are its
 own `X-Bugzilla-API-Key` header and OAuth2 bearer tokens, so an API
 key carried as a Bearer token lands anonymous there too. Red Hat
 Bugzilla requires the Bearer header. Stock Bugzilla 5.0/5.2 has no
@@ -1027,7 +1027,7 @@ Consequences that are decisions, not accidents:
   is #32's job (bearer tokens per caller), and a free-text field an
   operator fills in is exactly where deployment detail, or a key, would
   end up.
-- With a server-held key (#27) and no per-caller identity yet, one Bugzilla
+- With a server-held key and no per-caller identity yet, one Bugzilla
   account carries a whole fleet's traffic: this header is all that
   distinguishes that traffic from a person with a browser (the value is a
   compile-time constant, identical in every deployment, so it attributes
@@ -1097,7 +1097,7 @@ where every other criterion describes bug content. Decisions, all deliberate:
   per-session cache is a possible future optimization, deliberately not
   done now). The whoami fetch count is a function of the policy alone —
   never of verdicts or upstream answers; its attempt count adds only the
-  content-independent transient classes (#474) — so it opens no timing
+  content-independent transient classes — so it opens no timing
   oracle.
 - **Failure => Unknown => I4, no special case.** A whoami failure maps the
   caller to `None`; a `created_by_me` criterion evaluated without a caller
@@ -1245,7 +1245,7 @@ environment only.
 The *contract* — the two variable names, the 32-character printable-ASCII
 floor, the five startup refusals, the `Authorization: Bearer` wire shape and
 the read/write scope split — is deliberately the one `ruoqa-mcp` serves, so a
-fleet configures both from one set of variables (#32). That is an agreement
+fleet configures both from one set of variables. That is an agreement
 about the interface; the implementation is this repository's own.
 
 | variable | scope | reaches |
@@ -1359,7 +1359,7 @@ Decisions, all deliberate:
   a handshake-free caller presents its bearer token like any other.
   Reopening it is a one-line route exemption if one is ever needed.
 - **What this deliberately does NOT do.** No caller identity: `principal` stays
-  `None`, and a deployment credential must never fill it (#32). No per-caller
+  `None`, and a deployment credential must never fill it. No per-caller
   policy: one operator policy per process (I1) is unchanged, and a token
   narrows the tool surface without touching a single guard decision. No RRID or
   work-context binding. No token rotation without a restart, and no revocation
@@ -1465,9 +1465,9 @@ constraints the model must know.
 | bug_info | bug_ids: Vec<u64>, include_fields?: String (comma-separated; `id` is always included), detail?: bool — mutually exclusive | per-id: Read => full, else Summary => redacted, else restricted entry | envelope `{"bugs":[..], "restricted":[{"id":N,"note":denial(N)}]}`; full fetch only for Read-granted ids. Every fetched body is RE-CLASSIFIED before it is served (assemble_bug_info): the verdict came from the classification fetch and the body from a later request, so a bug embargoed in between must not be served on the stale verdict (TOCTOU; same reason download_attachment re-checks). Costs no request — the body is a superset of CLASSIFY_FIELDS — and a body that now earns only summary is served as the summary view, one that earns nothing becomes the uniform restricted entry. A failed body fetch is logged server-side ONLY and leaves those ids restricted: Bugzilla's message names the bug and says whether it exists, so forwarding it would undo I2. The optional projection (`include_fields` via project_fields, `_redacted`-preserving; or    `detail=false` dropping every `*_detail` key, which duplicate the plain account fields with real_name/id/email expanded — measured 44-48% of a full bug's serialized size — and `comment_count` dropped on every path, projected or full (I5)) is the LAST step before serving, applied to the re-checked bodies after the verdict (I4/I8) and before link scrubbing: a field not served is never assessed, and the `restricted` entries are never projected (I2) |
 | bug_history | id, new_since?: jiff::Timestamp, head?: u32, tail?: u32 | history | a history recording a change to a `cf_` field first learns those fields' kinds (`FieldTypeCache::kinds`, cache-first, with no request when the history names no `cf_` field — see "Custom field types") so a Bug ID custom field change is scrubbed like a `depends_on` one and a free-text field's digits are left alone (I14; a failed lookup reads the field leniently, which only narrows what is served); head/tail window the SCRUBBED history (first/last N entries; head + tail >= the entry count keeps everything): with either set the response is an envelope `{"history": [...], "truncation": {"omitted_entries": N, "shown_entries": M}}` instead of the bare array; a window that actually omits entries is audited as a `history_window` redaction, which PRESERVES the granting rule (the client asked for less; no rule decided it — see "The `guard.rule` encoding"). The window runs on the post-scrub (I14) list — `omitted_entries` counts only entries the client may see, so a scrub-dropped entry cannot leak by arithmetic (I3). `head: 0` / `tail: 0` omit everything; a zero is a window of zero entries, never "no limit" (absent is the only "no limit"). Documented exception: a non-array `history` from upstream is served unchanged and WITHOUT the envelope — a presentation control must not drop an odd shape; `Guard::scrub_history` likewise early-returns on a non-array, so that shape is unscrubbed (pre-existing) |
 | bug_comments | id, include_private: bool = false, new_since?, head?: u32, tail?: u32, max_comment_chars?: u32 | comments | filter_comments applied (I5). Optional windowing: with ANY of head/tail/max_comment_chars set the response is an envelope `{"comments":[..], "truncation":{"omitted_comments":N,"shown_comments":M}}`, else the bare array it always was. Windowing runs LAST, on the post-filter (I5), post-duplicate-marker-scrub (I14) list — `omitted_comments` counts only comments the client may see, so private-comment existence cannot leak by arithmetic. head keeps the first N (comment 0 is the report), tail the last N; overlap keeps everything and omits nothing. A comment capped by max_comment_chars carries a sibling `text_truncated: {"shown_chars","total_chars"}` — never an in-text marker, which free-form comment text would absorb. The name is max_comment_chars, not download_attachment's max_chars, on purpose: same unit, different scope — this caps EACH comment, that caps the WHOLE response — so do not converge the two into one name. summarize_bug is deliberately NOT windowed (its prompt needs every comment). Audit: `note_redacted_client_window("comments_window")` when omission or a cap actually fired — that note PRESERVES the granting rule, unlike the I5 suppression noted beside it (see "The `guard.rule` encoding") |
-| bugs_quicksearch | query, status: String = "ALL", include_fields: String = "id,product,component,assigned_to,status,resolution,summary,last_change_time", limit: u32 = 50, offset: u32 = 0, changed_since?: jiff::Timestamp, group_by?: String | post-filter | fetch include_fields = requested ∪ CLASSIFY_FIELDS; optional `changed_since` narrows upstream rows to bugs changed since then (Bugzilla `last_change_time`), so an unchanged watch costs exactly one scan request and classifies zero rows while the guard still classifies every returned row with no counts leaving the server (#315);    after filter, project kept bugs to requested fields (keep `_redacted` marker; `comment_count` always dropped, I5); envelope `{"bugs":[..]}` — or `{"groups":[..]}` under `group_by`, see below — only (I3), except an advisory `note` when the query is nothing but bug ids (comma/whitespace-separated, optional `#` per id) steering exact id sets to bug_info — the note is a pure function of the CLIENT'S REQUEST (the query and status strings), never of results, verdicts, or anything upstream said (no new oracle), and the `bugs` array is byte-identical with or without it (the query is still searched, never rerouted); its wording tracks the request: a non-empty status is prefixed to the query so upstream content-matches the whole expression, while an empty status sends the query bare and Bugzilla routes a bare all-number query to an exact id lookup (bug_id + anyexact) — on that path the note drops the content-matching claim — and a query naming more distinct ids than MAX_ASSESS_IDS steers to batched bug_info calls (the cap is already public in the too_many_ids refusal text) instead of straight into that refusal | **limit/offset address the bugs the client may SEE, not upstream rows** (Guard::quicksearch_window): filtering an already-paginated page left a hole exactly where a hidden bug sat — a short page the next offset contradicted — and since quicksearch matches summary text that hole was a probe for the hidden title, one word at a time. The guard now scans upstream from row 0 in 200-row chunks, classifies each, and fills the window from the survivors; rows are deduped on the server-reported id (relevance order is not stable between calls) and an id-less row is dropped (I4). A short page is NOT read as end-of-results — Bugzilla is free to cap a page below the requested chunk size (an admin-configured `max_search_results`, for instance), and that cap looks identical to a short page at the genuine end of a result set; only an empty page ends the scan early. Bounds, independent of each other: MAX_SEARCH_WINDOW=1000 addressable, 2000 rows scanned, and 10 sequential requests; hitting any of the three truncates, which looks exactly like the end of results. `limit` is honoured up to MAX_SEARCH_WINDOW and silently clamped above; prefer one call with a large `limit` and a lean `include_fields` over an offset walk — the walk re-scans from row zero, so one large call costs the server no more than the last page of the walk and the client one turn instead of N+1; a page short of `limit` is not the end of results. The objects returned are the ones classified. The scan target is quantised to whole chunks so the stopping point does not track the client's `limit`; without that, `limit` could be binary-searched against the clock to recover each block's exact hidden count. Residual, accepted: filling a window of VISIBLE bugs needs more rows when bugs are hidden, so a stopwatch still learns one bit per scanned block ("not entirely visible"). Removing that would mean scanning the worst case on every search, or letting pages go short again. Search failure returns "Search failed" plus the stable retry code (`code: transient` / `code: refused`, see "Upstream failures of the read tools"); the upstream text is logged server-side only (it can name a bug and say whether it exists). The scan's accounting — rows examined, verdict-dropped ids — goes to the audit record only (`guard.scan` plus the suppressed-ids machinery, issue #29); the response is byte-identical with or without drops. Optional `group_by` (issue #143): a comma-separated subset of GROUP_BY_FIELDS = product, component, status, resolution, severity, priority, deduped, unknown name refused BEFORE the upstream call (a silently ungrouped typo looks like a broken feature; the text quotes only what the client sent, so it is no oracle) while a spec naming NOTHING (`""`, bare commas) means "no grouping" rather than an error — that is what a client filling in every declared param sends, and the sibling `include_fields` reads an empty segment the same way. The response becomes `{"groups":[{"bugs":[..], <field>:<value>, ..}]}` and each grouped field is reported once per group instead of once per bug. Header key order is NOT caller order and is not promised anywhere client-facing: serde_json is built without `preserve_order`, so its Map is a BTreeMap and a header serializes with keys sorted, `bugs` first — `group_by=status,product` and `product,status` return identical bytes. GROUP_BY_FIELDS is a HAND-PICKED subset of the CLASSIFY_FIELDS ∩ SUMMARY_FIELDS intersection (which is all ten SUMMARY_FIELDS), restricted to low-cardinality enum-ish values; that membership is what makes grouping free of policy consequences — no extra upstream field is pulled, and a summary-redacted row carries all six so it buckets like any other row instead of needing one of its own. Membership is NOT the I14 argument: the same intersection holds `summary`, which routinely reads "regression from bug 12345". What keeps a header clean is ORDERING — a grouped field is FORCED into `requested` the way `id` is, so grouping runs on the served, link-scrubbed projection, a value can only reach a header by the same path that would have put it on the bug, and grouping never surfaces a field the projection dropped. Group order and within-group order are first appearance in the served window, so grouping cannot reorder by verdict, and a group exists only where a served bug put it: no empty buckets, no header naming a hidden bug's product (I3). It runs LAST, after the audit block has read the flat projection, so a call's record is identical whether or not the client asked for groups; `group_by` is in PARAM_ALLOWLIST (a vocabulary field, not free text) so the record carries it verbatim. The envelope key is `groups`, deliberately the same word as Bugzilla's per-bug `groups` security-group list which a client may project into the bugs nested inside it — parallel to `bugs` at the same level, and depth disambiguates; do not rename one to "fix" the collision without also moving the other. Predicate gate (#337): after group_by validation and before any request the query and the status prefix are tokenized quote-aware (double quotes always, single quotes only at word boundaries, backslash escapes; unbalanced refuses; split on Perl whitespace including vertical tab and form feed): bare terms, quoted phrases, `#`-id lists with `#` optional per comma piece, `P`-shorthands and exact (never prefix) predicates over product, component, status, resolution, severity, priority, summary (`short_desc` spelling included) pass — a field name in parens groups rather than names, so surrounding parens trim before the allowlist — everything else is refused with a fixed per-class text at zero requests — link (`depends_on`/`blocked`/`dupe`/`see_also`/`cf_*`), content (`comment`/`description`/`longdesc`), attachment, visibility (`group`/`flag`/`requestee`/`setter`), `# : @ [ ! ?` shortcuts (one leading `-` negates one comma piece, judged after the strip), mapping aliases of refused targets, unknown names and unbalanced quotes. A pseudo-quoted predicate is not a phrase. Masking allocation rides the transport body cap, so no separate query length cap. A pure request function, so hidden rows cannot move it; assignee-ish fields, keywords and whiteboard stay out because summary rows do not carry them |
-| create_bug | product, component, summary, version, description = "", severity?, priority?, op_sys?, platform?, keywords?: Vec<String>, groups?: Vec<String>, custom_fields?: JsonObject | create (write), judged on the prospective bug AS IT WILL BE FILED (Guard::may_create) | there is no bug id to assess, so the request itself is classified BEFORE any upstream call (I8): the rules that hide a product by name refuse filing into it, a field the request omits fails closed (I4), and a client-claimed `groups` list is never trusted — Bugzilla unions the product's mandatory groups in server-side, so may_create forces groups to unknown, which means a group-consulting rule refuses every create request that REACHES it — creation is possible only where an earlier rule covering the create operation grants it (a rule carrying `operations = ["create"]`, placed ahead of the group-consulting rules, is how an operator permits filing without that grant shadowing reads of existing bugs — issue #26), and a policy with no such grant refuses all creation. **Judged is filed.** Bugzilla rewrites a create request before it resolves anything: it trims names (Perl `\s`), turns every run of ASCII control characters in the summary into one space and trims it (`clean_text`), and skips a keyword that is `""` or `"0"` — testing that falsiness on the RAW element, before the trim it applies to the ones it goes on to resolve. Judged raw, `product: " Security Response"` walked past a `products = ["Security*"]` deny rule into the grant behind it and was filed into Security Response all the same. So `may_create` rewrites the payload the same way IN PLACE, classifies the rewrite, and create_bug POSTs that very object — the rewritten names are ones Bugzilla's own trim leaves alone, so the name Bugzilla looks up is the name that was judged; which object that lookup returns, and whether the priority survives, are the two limits below. The NAME trim is deliberately a SUPERSET of Bugzilla's: Unicode White_Space plus U+180E, which Perl counted as `\s` until 5.20 and Rust's `is_whitespace` does not — that arm is load-bearing, not decoration. A superset is safe only because the POST carries the trimmed value and a name resolves to its stored spelling anyway; trimming less is the bug. The SUMMARY is stored as sent, so it is trimmed with White_Space alone and nothing Bugzilla keeps is dropped: an edge U+180E stays in what is judged and POSTed, a Perl before 5.20 strips it itself and a later one keeps it, so on every Perl the stored summary is the one the raw request would have produced. The judged summary therefore contains the stored one, and `summary_contains` is a positive substring test, so every needle the filed summary carries the judged one carries too. WHICH fields are rewritten is a rule rather than a list: every field create_bug sends that a Matcher reads (product, component, summary, severity, priority, keywords). Bugzilla also trims version, op_sys and platform, which no criterion reads — rewriting them would decide nothing, and a new criterion over such a field must extend the rewrite with it or reopen this bug. Evidence also needs the SHAPE create_bug sends: BugMeta reads component and keywords leniently (a lone string, an array, `{"name": ..}` objects) where Bugzilla splits a keyword string, resolves such objects itself, and refuses a list where it wants a name — so a non-string component is unknown, a keyword element the trim would turn false stays exactly as it came for Bugzilla to resolve or refuse, and a list holding one is unknown as a whole (a partly rewritten list reads as a shorter one). A list Bugzilla would skip entirely is dropped, as create_bug drops an empty one. A rewritten field that came out empty is still POSTed, so the upstream refusal answers it — `require_summary`, `require_component`, and `object_not_specified` for product, severity and (with `letsubmitterchoosepriority` on; off, the second limit below applies) priority — behind the same refusal text at the same cost. The audit record keeps the client's RAW arguments while the POST carries the rewrite: audited is what was asked, filed is what was judged. Two known limits remain, both about what the filed bug ends up carrying. First, the lookup compares under the DATABASE's collation, which can treat two spellings as equal — or a character as weightless — where a glob cannot: measured on MariaDB 10.6, the stored `Security Response` is matched by `"Śecurity Response"` under `utf8mb3_general_ci`, and under the UCA `utf8mb4_unicode_ci` by its decomposed spelling and by a leading zero-width space, BOM, word joiner or RLO; this gate judges each of those as a different product and POSTs it verbatim. ASCII-only product names are therefore no protection either, and a name glob is not a boundary on such an instance. Components, keywords, severities and priorities are looked up by name through the same comparison (`Bugzilla::Object` via `sql_istrcmp`; a component by `name = ?`, which MySQL also compares under the collation), so by reading the code, not by measurement, the limit covers their criteria too. What narrows it is an allowlist-shaped create grant ahead of a rule refusing every other create request, as the shipped example does: a spelling the allowlist does not match is refused, which leaves only products whose names the database equates with a name the allowlist does match. A create-scoped grant on exact product names ahead of a default deny narrows it furthest: an equivalent spelling can then only be refused, never admitted — a denylist create rule, by contrast, stays bypassable by such a spelling. Issue #330 carried the measurements and the options; the steering rule above is its resolution: stripping or refusing such characters was rejected because it would change what the reporter filed, so nothing here closes the limit (PostgreSQL's `LOWER()` against Rust's `to_lowercase` is the same class, by reasoning, not measurement). Second, with `letsubmitterchoosepriority` off Bugzilla replaces the requested priority with `defaultpriority`, so a `priorities` criterion judges a priority the filed bug may not carry. **Every refusal is one refusal**: a policy refusal, a refused Bug ID custom field target, an unassessable custom field value and an upstream failure all return the same fixed create_denial text after the same upstream fetch count (attempts add only the content-independent transient classes, #474, and the pad itself makes exactly one attempt, like the POST it replaces) — the refused path burns one classify call against bug id 0 (never a valid id, creates nothing; download_attachment's padding precedent) instead of the POST. That count is a function of the request and the field kinds as learned (a failed lookup reads every field as Unknown, so a number anywhere becomes a target): `N = [one type lookup, when custom_fields is non-empty and the call reaches the kinds lookup — at most 50 keys, the cap refusing more at zero requests] + [one whoami, when there are Bug ID targets and the policy consults identity through whoami] + [one classify per distinct target] + [1, when the call reaches the POST-or-pad decision: the POST, or the pad]`. No term depends on `may_create`'s verdict, on a target's verdict or existence, or on the POST's outcome — the targets are assessed even when the gate already refused, and a hidden target answers with create_denial, never with that bug's own uniform denial. Two texts, or differing counts, would be a free policy-enumeration oracle: send a guaranteed-invalid `version` plus a probe product and read the policy off which refusal (or which latency) comes back, with nothing created. Residual, accepted: a SUCCESSFUL create still confirms the product is allowed — that is the tool doing its job, and it costs a real, attributable bug; and the padding equalizes fetch count, not the upstream handler's exact latency (GET classify vs rejected POST). Bugzilla's failure message is logged server-side only (it can say whether a product/component exists). **One exception (#475): nothing left to hide.** When the policy has no rules and `global.allow_discovery = true`, an upstream failure with Bugzilla code 50, 51, 104, 105, 106 or 107 appends one fixed hint line under the unchanged create_denial (`CREATE_HINTS`, never Bugzilla's text), so a client can correct an unknown product, component or version instead of reading a policy refusal. Neither oracle survives that condition, except as noted below: with no rules the create verdict follows from `default_action`, `read_only` and `min_bug_age_days`, which `mcp_server_info` already reports, and with discovery on, and neither catalog tool nor `mcp_server_info` named in `global.disabled_tools`, `bugzilla_products` and `bug_fields` already list what those codes reveal. One residual, accepted: Bugzilla answers a product the account may enter but that has no active component or version outside the catalog with a bare refusal, where an unknown name gets the product hint, so such a product's existence shows; Bugzilla itself already discloses that to the same key. A request carrying `custom_fields` never gets a hint, since a Bug ID field makes Bugzilla consult other bugs; every other code, and every policy refusal, keeps the bare text, and the fetch count is unchanged. `custom_fields` keys must start with `cf_` (I7): the gate runs before `may_create` and errors with ZERO upstream requests on a non-`cf_` key — distinguishable from the padded create refusal on purpose, since it decides nothing about policy or Bugzilla; the 25-id cap over the custom field values that could name a bug and the 50-key cap on `custom_fields` refuse at zero requests the same way (I7). The caller is resolved for the targets only, never for the gate (see "Identity resolution"). No Matcher criterion reads `cf_*`, so a custom field cannot move a prospective bug between rules the way `product`/`component` do, and `may_create`'s rewrite never touches a `cf_*` value. `custom_fields` is not in `PARAM_ALLOWLIST`, so the audit stream records it as `_len`, same as the updater |
-| add_attachment | bug_id, data (base64), file_name, summary, content_type, comment = "", is_private = false, is_patch = false | attach (write) on bug_id | guard assessment before the upload (I8), uniform denial (I2); then global.max_attachment_bytes caps the DECODED size of `data` (0 = no cap) — the ceiling the operator set on downloads binds uploads through the same server too, measured after base64 expansion is stripped so encoding overhead cannot shrink it. The refusal names neither the payload's size nor the cap value (max_attachment_bytes is not I1-disclosable, exactly as on the download path). Over http that non-disclosure is partial and knowingly so: the transport's POST body cap is derived from this same value (#52), so its 413 boundary is probeable once the cap exceeds ~2.25 MiB decoded — accepted, with the reasoning, under "rmcp 3.17 usage notes" below. Nothing here changes: this refusal still names neither size nor cap. `comment` travels as a PLAIN string — Bug.add_attachment documents it so; the `{"comment": {"body": ..}}` shape belongs to Bug.update only |
+| bugs_quicksearch | query, status: String = "ALL", include_fields: String = "id,product,component,assigned_to,status,resolution,summary,last_change_time", limit: u32 = 50, offset: u32 = 0, changed_since?: jiff::Timestamp, group_by?: String | post-filter | fetch include_fields = requested ∪ CLASSIFY_FIELDS; optional `changed_since` narrows upstream rows to bugs changed since then (Bugzilla `last_change_time`), so an unchanged watch costs exactly one scan request and classifies zero rows while the guard still classifies every returned row with no counts leaving the server;    after filter, project kept bugs to requested fields (keep `_redacted` marker; `comment_count` always dropped, I5); envelope `{"bugs":[..]}` — or `{"groups":[..]}` under `group_by`, see below — only (I3), except an advisory `note` when the query is nothing but bug ids (comma/whitespace-separated, optional `#` per id) steering exact id sets to bug_info — the note is a pure function of the CLIENT'S REQUEST (the query and status strings), never of results, verdicts, or anything upstream said (no new oracle), and the `bugs` array is byte-identical with or without it (the query is still searched, never rerouted); its wording tracks the request: a non-empty status is prefixed to the query so upstream content-matches the whole expression, while an empty status sends the query bare and Bugzilla routes a bare all-number query to an exact id lookup (bug_id + anyexact) — on that path the note drops the content-matching claim — and a query naming more distinct ids than MAX_ASSESS_IDS steers to batched bug_info calls (the cap is already public in the too_many_ids refusal text) instead of straight into that refusal | **limit/offset address the bugs the client may SEE, not upstream rows** (Guard::quicksearch_window): filtering an already-paginated page left a hole exactly where a hidden bug sat — a short page the next offset contradicted — and since quicksearch matches summary text that hole was a probe for the hidden title, one word at a time. The guard now scans upstream from row 0 in 200-row chunks, classifies each, and fills the window from the survivors; rows are deduped on the server-reported id (relevance order is not stable between calls) and an id-less row is dropped (I4). A short page is NOT read as end-of-results — Bugzilla is free to cap a page below the requested chunk size (an admin-configured `max_search_results`, for instance), and that cap looks identical to a short page at the genuine end of a result set; only an empty page ends the scan early. Bounds, independent of each other: MAX_SEARCH_WINDOW=1000 addressable, 2000 rows scanned, and 10 sequential requests; hitting any of the three truncates, which looks exactly like the end of results. `limit` is honoured up to MAX_SEARCH_WINDOW and silently clamped above; prefer one call with a large `limit` and a lean `include_fields` over an offset walk — the walk re-scans from row zero, so one large call costs the server no more than the last page of the walk and the client one turn instead of N+1; a page short of `limit` is not the end of results. The objects returned are the ones classified. The scan target is quantised to whole chunks so the stopping point does not track the client's `limit`; without that, `limit` could be binary-searched against the clock to recover each block's exact hidden count. Residual, accepted: filling a window of VISIBLE bugs needs more rows when bugs are hidden, so a stopwatch still learns one bit per scanned block ("not entirely visible"). Removing that would mean scanning the worst case on every search, or letting pages go short again. Search failure returns "Search failed" plus the stable retry code (`code: transient` / `code: refused`, see "Upstream failures of the read tools"); the upstream text is logged server-side only (it can name a bug and say whether it exists). The scan's accounting — rows examined, verdict-dropped ids — goes to the audit record only (`guard.scan` plus the suppressed-ids machinery, issue #29); the response is byte-identical with or without drops. Optional `group_by` (issue #143): a comma-separated subset of GROUP_BY_FIELDS = product, component, status, resolution, severity, priority, deduped, unknown name refused BEFORE the upstream call (a silently ungrouped typo looks like a broken feature; the text quotes only what the client sent, so it is no oracle) while a spec naming NOTHING (`""`, bare commas) means "no grouping" rather than an error — that is what a client filling in every declared param sends, and the sibling `include_fields` reads an empty segment the same way. The response becomes `{"groups":[{"bugs":[..], <field>:<value>, ..}]}` and each grouped field is reported once per group instead of once per bug. Header key order is NOT caller order and is not promised anywhere client-facing: serde_json is built without `preserve_order`, so its Map is a BTreeMap and a header serializes with keys sorted, `bugs` first — `group_by=status,product` and `product,status` return identical bytes. GROUP_BY_FIELDS is a HAND-PICKED subset of the CLASSIFY_FIELDS ∩ SUMMARY_FIELDS intersection (which is all ten SUMMARY_FIELDS), restricted to low-cardinality enum-ish values; that membership is what makes grouping free of policy consequences — no extra upstream field is pulled, and a summary-redacted row carries all six so it buckets like any other row instead of needing one of its own. Membership is NOT the I14 argument: the same intersection holds `summary`, which routinely reads "regression from bug 12345". What keeps a header clean is ORDERING — a grouped field is FORCED into `requested` the way `id` is, so grouping runs on the served, link-scrubbed projection, a value can only reach a header by the same path that would have put it on the bug, and grouping never surfaces a field the projection dropped. Group order and within-group order are first appearance in the served window, so grouping cannot reorder by verdict, and a group exists only where a served bug put it: no empty buckets, no header naming a hidden bug's product (I3). It runs LAST, after the audit block has read the flat projection, so a call's record is identical whether or not the client asked for groups; `group_by` is in PARAM_ALLOWLIST (a vocabulary field, not free text) so the record carries it verbatim. The envelope key is `groups`, deliberately the same word as Bugzilla's per-bug `groups` security-group list which a client may project into the bugs nested inside it — parallel to `bugs` at the same level, and depth disambiguates; do not rename one to "fix" the collision without also moving the other. Predicate gate: after group_by validation and before any request the query and the status prefix are tokenized quote-aware (double quotes always, single quotes only at word boundaries, backslash escapes; unbalanced refuses; split on Perl whitespace including vertical tab and form feed): bare terms, quoted phrases, `#`-id lists with `#` optional per comma piece, `P`-shorthands and exact (never prefix) predicates over product, component, status, resolution, severity, priority, summary (`short_desc` spelling included) pass — a field name in parens groups rather than names, so surrounding parens trim before the allowlist — everything else is refused with a fixed per-class text at zero requests — link (`depends_on`/`blocked`/`dupe`/`see_also`/`cf_*`), content (`comment`/`description`/`longdesc`), attachment, visibility (`group`/`flag`/`requestee`/`setter`), `# : @ [ ! ?` shortcuts (one leading `-` negates one comma piece, judged after the strip), mapping aliases of refused targets, unknown names and unbalanced quotes. A pseudo-quoted predicate is not a phrase. Masking allocation rides the transport body cap, so no separate query length cap. A pure request function, so hidden rows cannot move it; assignee-ish fields, keywords and whiteboard stay out because summary rows do not carry them |
+| create_bug | product, component, summary, version, description = "", severity?, priority?, op_sys?, platform?, keywords?: Vec<String>, groups?: Vec<String>, custom_fields?: JsonObject | create (write), judged on the prospective bug AS IT WILL BE FILED (Guard::may_create) | there is no bug id to assess, so the request itself is classified BEFORE any upstream call (I8): the rules that hide a product by name refuse filing into it, a field the request omits fails closed (I4), and a client-claimed `groups` list is never trusted — Bugzilla unions the product's mandatory groups in server-side, so may_create forces groups to unknown, which means a group-consulting rule refuses every create request that REACHES it — creation is possible only where an earlier rule covering the create operation grants it (a rule carrying `operations = ["create"]`, placed ahead of the group-consulting rules, is how an operator permits filing without that grant shadowing reads of existing bugs — issue #26), and a policy with no such grant refuses all creation. **Judged is filed.** Bugzilla rewrites a create request before it resolves anything: it trims names (Perl `\s`), turns every run of ASCII control characters in the summary into one space and trims it (`clean_text`), and skips a keyword that is `""` or `"0"` — testing that falsiness on the RAW element, before the trim it applies to the ones it goes on to resolve. Judged raw, `product: " Security Response"` walked past a `products = ["Security*"]` deny rule into the grant behind it and was filed into Security Response all the same. So `may_create` rewrites the payload the same way IN PLACE, classifies the rewrite, and create_bug POSTs that very object — the rewritten names are ones Bugzilla's own trim leaves alone, so the name Bugzilla looks up is the name that was judged; which object that lookup returns, and whether the priority survives, are the two limits below. The NAME trim is deliberately a SUPERSET of Bugzilla's: Unicode White_Space plus U+180E, which Perl counted as `\s` until 5.20 and Rust's `is_whitespace` does not — that arm is load-bearing, not decoration. A superset is safe only because the POST carries the trimmed value and a name resolves to its stored spelling anyway; trimming less is the bug. The SUMMARY is stored as sent, so it is trimmed with White_Space alone and nothing Bugzilla keeps is dropped: an edge U+180E stays in what is judged and POSTed, a Perl before 5.20 strips it itself and a later one keeps it, so on every Perl the stored summary is the one the raw request would have produced. The judged summary therefore contains the stored one, and `summary_contains` is a positive substring test, so every needle the filed summary carries the judged one carries too. WHICH fields are rewritten is a rule rather than a list: every field create_bug sends that a Matcher reads (product, component, summary, severity, priority, keywords). Bugzilla also trims version, op_sys and platform, which no criterion reads — rewriting them would decide nothing, and a new criterion over such a field must extend the rewrite with it or reopen this bug. Evidence also needs the SHAPE create_bug sends: BugMeta reads component and keywords leniently (a lone string, an array, `{"name": ..}` objects) where Bugzilla splits a keyword string, resolves such objects itself, and refuses a list where it wants a name — so a non-string component is unknown, a keyword element the trim would turn false stays exactly as it came for Bugzilla to resolve or refuse, and a list holding one is unknown as a whole (a partly rewritten list reads as a shorter one). A list Bugzilla would skip entirely is dropped, as create_bug drops an empty one. A rewritten field that came out empty is still POSTed, so the upstream refusal answers it — `require_summary`, `require_component`, and `object_not_specified` for product, severity and (with `letsubmitterchoosepriority` on; off, the second limit below applies) priority — behind the same refusal text at the same cost. The audit record keeps the client's RAW arguments while the POST carries the rewrite: audited is what was asked, filed is what was judged. Two known limits remain, both about what the filed bug ends up carrying. First, the lookup compares under the DATABASE's collation, which can treat two spellings as equal — or a character as weightless — where a glob cannot: measured on MariaDB 10.6, the stored `Security Response` is matched by `"Śecurity Response"` under `utf8mb3_general_ci`, and under the UCA `utf8mb4_unicode_ci` by its decomposed spelling and by a leading zero-width space, BOM, word joiner or RLO; this gate judges each of those as a different product and POSTs it verbatim. ASCII-only product names are therefore no protection either, and a name glob is not a boundary on such an instance. Components, keywords, severities and priorities are looked up by name through the same comparison (`Bugzilla::Object` via `sql_istrcmp`; a component by `name = ?`, which MySQL also compares under the collation), so by reading the code, not by measurement, the limit covers their criteria too. What narrows it is an allowlist-shaped create grant ahead of a rule refusing every other create request, as the shipped example does: a spelling the allowlist does not match is refused, which leaves only products whose names the database equates with a name the allowlist does match. A create-scoped grant on exact product names ahead of a default deny narrows it furthest: an equivalent spelling can then only be refused, never admitted — a denylist create rule, by contrast, stays bypassable by such a spelling. Issue #330 carried the measurements and the options; the steering rule above is its resolution: stripping or refusing such characters was rejected because it would change what the reporter filed, so nothing here closes the limit (PostgreSQL's `LOWER()` against Rust's `to_lowercase` is the same class, by reasoning, not measurement). Second, with `letsubmitterchoosepriority` off Bugzilla replaces the requested priority with `defaultpriority`, so a `priorities` criterion judges a priority the filed bug may not carry. **Every refusal is one refusal**: a policy refusal, a refused Bug ID custom field target, an unassessable custom field value and an upstream failure all return the same fixed create_denial text after the same upstream fetch count (attempts add only the content-independent transient classes, #474, and the pad itself makes exactly one attempt, like the POST it replaces) — the refused path burns one classify call against bug id 0 (never a valid id, creates nothing; download_attachment's padding precedent) instead of the POST. That count is a function of the request and the field kinds as learned (a failed lookup reads every field as Unknown, so a number anywhere becomes a target): `N = [one type lookup, when custom_fields is non-empty and the call reaches the kinds lookup — at most 50 keys, the cap refusing more at zero requests] + [one whoami, when there are Bug ID targets and the policy consults identity through whoami] + [one classify per distinct target] + [1, when the call reaches the POST-or-pad decision: the POST, or the pad]`. No term depends on `may_create`'s verdict, on a target's verdict or existence, or on the POST's outcome — the targets are assessed even when the gate already refused, and a hidden target answers with create_denial, never with that bug's own uniform denial. Two texts, or differing counts, would be a free policy-enumeration oracle: send a guaranteed-invalid `version` plus a probe product and read the policy off which refusal (or which latency) comes back, with nothing created. Residual, accepted: a SUCCESSFUL create still confirms the product is allowed — that is the tool doing its job, and it costs a real, attributable bug; and the padding equalizes fetch count, not the upstream handler's exact latency (GET classify vs rejected POST). Bugzilla's failure message is logged server-side only (it can say whether a product/component exists). **One exception: nothing left to hide.** When the policy has no rules and `global.allow_discovery = true`, an upstream failure with Bugzilla code 50, 51, 104, 105, 106 or 107 appends one fixed hint line under the unchanged create_denial (`CREATE_HINTS`, never Bugzilla's text), so a client can correct an unknown product, component or version instead of reading a policy refusal. Neither oracle survives that condition, except as noted below: with no rules the create verdict follows from `default_action`, `read_only` and `min_bug_age_days`, which `mcp_server_info` already reports, and with discovery on, and neither catalog tool nor `mcp_server_info` named in `global.disabled_tools`, `bugzilla_products` and `bug_fields` already list what those codes reveal. One residual, accepted: Bugzilla answers a product the account may enter but that has no active component or version outside the catalog with a bare refusal, where an unknown name gets the product hint, so such a product's existence shows; Bugzilla itself already discloses that to the same key. A request carrying `custom_fields` never gets a hint, since a Bug ID field makes Bugzilla consult other bugs; every other code, and every policy refusal, keeps the bare text, and the fetch count is unchanged. `custom_fields` keys must start with `cf_` (I7): the gate runs before `may_create` and errors with ZERO upstream requests on a non-`cf_` key — distinguishable from the padded create refusal on purpose, since it decides nothing about policy or Bugzilla; the 25-id cap over the custom field values that could name a bug and the 50-key cap on `custom_fields` refuse at zero requests the same way (I7). The caller is resolved for the targets only, never for the gate (see "Identity resolution"). No Matcher criterion reads `cf_*`, so a custom field cannot move a prospective bug between rules the way `product`/`component` do, and `may_create`'s rewrite never touches a `cf_*` value. `custom_fields` is not in `PARAM_ALLOWLIST`, so the audit stream records it as `_len`, same as the updater |
+| add_attachment | bug_id, data (base64), file_name, summary, content_type, comment = "", is_private = false, is_patch = false | attach (write) on bug_id | guard assessment before the upload (I8), uniform denial (I2); then global.max_attachment_bytes caps the DECODED size of `data` (0 = no cap) — the ceiling the operator set on downloads binds uploads through the same server too, measured after base64 expansion is stripped so encoding overhead cannot shrink it. The refusal names neither the payload's size nor the cap value (max_attachment_bytes is not I1-disclosable, exactly as on the download path). Over http that non-disclosure is partial and knowingly so: the transport's POST body cap is derived from this same value, so its 413 boundary is probeable once the cap exceeds ~2.25 MiB decoded — accepted, with the reasoning, under "rmcp 3.17 usage notes" below. Nothing here changes: this refusal still names neither size nor cap. `comment` travels as a PLAIN string — Bug.add_attachment documents it so; the `{"comment": {"body": ..}}` shape belongs to Bug.update only |
 | add_comment | bug_id, comment, is_private: bool = false | comment (write) | an upstream refusal is the fixed line plus at most one code-selected hint — see "Upstream failures of the write tools". Success serves the envelope with id-bearing `changes` scrubbed to the assessed bug (I14); the comment id itself names no bug |
 | update_bug_status | bug_id, status, resolution?, comment: String = "" | status (write) | payload always carries `status`; `resolution` only when the caller gives a non-empty one — no local workflow assumption, no synthesised empty resolution. Bugzilla enforces `missing_resolution` on a closing status with none, and auto-clears any resolution when the target status is open; an upstream refusal is the fixed line plus at most one code-selected hint, and a request carrying `resolution` gets none but 109 — see "Upstream failures of the write tools". Success serves Bugzilla's update envelope with id-bearing `changes` scrubbed to the assessed bug (I14) |
 | assign_bug | bug_id, assignee (email), comment = "" | assign (write) | payload `{"assigned_to": ..}`; an upstream refusal is the fixed line plus at most one code-selected hint — see "Upstream failures of the write tools". Success serves Bugzilla's update envelope with id-bearing `changes` scrubbed to the assessed bug (I14) |
@@ -1525,7 +1525,7 @@ POST/PUT it replaces.
   extra attempts — three in total on HTTP 429 or a connect error with
   no final status seen, two on such a timeout — and no other failure
   retries; writes and the create_bug/move_bug refusal pad make exactly
-  one attempt (#474). The attempt count of a call is therefore a
+  one attempt. The attempt count of a call is therefore a
   function of its logical fetches and the content-independent failure
   classes it met, never of a bug's content, existence or verdict, under
   the I2 residual on throttling, timeouts, connection failures and
@@ -1727,7 +1727,7 @@ reaches it moved to that side. The fork the deployment runs was not read;
  a self-dependency add and a self-duplicate are refused before the PUT
  with a fixed request-derived text (issue #339); a required comment and a
  resolution on an open bug stay bare. Hinted failures
- are still recorded as `error` (#325).
+ are still recorded as `error`.
 
 **Logging.** A refusal is two lines: `warn!` with `bug_id`, `http_status`
 and `bugzilla_code` and no text, and `debug!` with
@@ -1761,8 +1761,8 @@ stable second line: `code: transient` when the failure class is
 content-independent (HTTP 429, or a timeout or connect error with no
 final response status seen — the classes a GET is retried on, #474),
 `code: refused` for every other failure, a 5xx included, since it can
-depend on what was asked for. The client may retry only the former
-(#493); neither form carries a hint, a status, or Bugzilla's own
+depend on what was asked for. The client may retry only the former;
+neither form carries a hint, a status, or Bugzilla's own
 `message`, which never reaches the client — on the bug tools it tells
 "does not exist" from "not authorized", the race the guard just
 assessed. Within a class the text is identical for a 401, a 404 and a
@@ -1954,9 +1954,9 @@ and its directory before it refuses; `select_sinks` (file path, `none`,
  task exists; the audit document itself (`AuditConfig::load`) is parsed
  right after `select_sinks`, so a malformed file refuses before the
  identity preflight and the OTLP probe — opening the sink, which creates
- the directory and the file, stays where it is, after them (#329);
+ the directory and the file, stays where it is, after them;
  a fileless sink that reaches wiring with no exporter attached
- refuses as well (#341) — unreachable through `select_sinks` today, which
+ refuses as well — unreachable through `select_sinks` today, which
  pairs OTLP-only with an exporter, so this is defense against a future wiring
  change rather than a reachable configuration; and http with no sink at all (`NoAudit`) => tracing::warn
  (remote tool calls leave no audit record).
@@ -1992,7 +1992,7 @@ Decisions, all deliberate:
   OTLP-lossy: guard and flush write synchronously to the file, while
   the export hand-off only queues into a collector already going
   away.
-  A handler that PANICS is no exception since #253, and used to be one: the
+  A handler that PANICS is no exception to the record rule: the
   unwind is caught at the dispatch boundary, the request is answered with a
   JSON-RPC internal error carrying a fixed, content-free text, and the
   record is written like any other — `class: error` (its own definition
@@ -2021,7 +2021,7 @@ Decisions, all deliberate:
   parameters pass a key allowlist (identifiers and routing/vocabulary
   fields by value, strings capped at 1024 chars) and every other key is
   recorded as `{"_len": N}` — presence and size, never content. KEY NAMES
-  are bounded on that same 1024-char boundary at every depth (#220): an
+  are bounded on that same 1024-char boundary at every depth: an
   over-cap key never becomes a map key, it moves into the enclosing
   object's reserved `_overlong_keys` array as
   `{"prefix": <capped>, "key_chars": N, "value": …}`. An array, because as
@@ -2030,27 +2030,27 @@ Decisions, all deliberate:
   than a large one — which is why #211 left keys uncapped rather than
   truncate them. The prefix, not a bare length, because which parameter
   was oversized is the diagnostic params are recorded for. A client key
-  spelled `_overlong_keys` — or `_len`, the reduction marker itself
-  (#241) — routes into the array too, at every depth, carrying its own
+  spelled `_overlong_keys` — or `_len`, the reduction marker itself —
+  routes into the array too, at every depth, carrying its own
   true (short) `key_chars`, so neither reserved name is ever
   client-written: a marker meaning "content withheld" must not be
-  forgeable by content. `request.tool` is bounded on that same boundary
-  (#243), by plain truncation: a call the router will not serve is
+  forgeable by content. `request.tool` is bounded on that same boundary,
+  by plain truncation: a call the router will not serve is
   recorded before it is refused, so an unknown name is client text of any
   length, while routing, the fail-mode gate and `WRITE_TOOLS` keep
   matching the RAW name. Truncating is enough where a key needed
   relocating — one string cannot collide with a sibling the way two map
   keys sharing a prefix do — and no served name is near the cap, so no
   served record moves and the only names ever shortened are the ones that
-  are not ours. `request.id` is truncated on that boundary too (#248):
+  are not ours. `request.id` is truncated on that boundary too:
   a JSON-RPC string id is client-chosen text of any length, and the cap
   is on the RECORD only — the reply still echoes the FULL id rmcp parsed
   off the frame. With it every client-chosen string a record carries is
   bounded: capped at 1024 characters, or, for `trace`, parsed to
   fixed-width hex ids.
 
-  The server's own `tracing` lines answer to the same 1024-char bound
-  (#240): every field formatting a client string goes through `Capped`,
+  The server's own `tracing` lines answer to the same 1024-char bound:
+  every field formatting a client string goes through `Capped`,
   which shares one cut with `capped`, and `bug_info` and
   `update_bug_dependencies` log their id arrays as a count plus a head no
   longer than `MAX_ASSESS_IDS`. Same operator, same collector — a bound
@@ -2064,7 +2064,7 @@ Decisions, all deliberate:
   field of every line is cut at `PARAM_VALUE_MAX_CHARS` — rmcp's own,
   which print the whole handshake, every client notification and a raw
   string request id, at whatever level and whatever `RUST_LOG` says. Each
-  value is also escaped there (#266): tracing-subscriber 0.3 sanitizes
+  value is also escaped there: tracing-subscriber 0.3 sanitizes
   `message` and `record_error` and nothing else, so a `%`-formatted field
   reached the terminal verbatim, and most of the client strings this
   codebase logged were `%` — a `query` of ESC `[2J` cleared the operator's
@@ -2083,7 +2083,7 @@ Decisions, all deliberate:
   value pass through unchanged, and it is not a channel a client may
   inherit.
 
-  That set is WIDER than `EscapeGuard`'s (#275), and the difference is a
+  That set is WIDER than `EscapeGuard`'s, and the difference is a
   decision rather than a transcription slip. tracing-subscriber passes
   LF, CR, TAB, the C0 bytes outside its five, and U+2028/U+2029 through
   raw even in `message`, which is defensible for text a program wrote
@@ -2145,7 +2145,7 @@ Decisions, all deliberate:
   Where a value ENDS is a different bound, and the sink cannot state it:
   it sees rendered characters and cannot tell a space the client wrote
   from one a field separator put there. A `%` field states it nowhere
-  either (#278). Twelve of this codebase's tracing fields were
+  either. Twelve of this codebase's tracing fields were
   `%Capped(..)`, which writes the value bare, so a `query` of `evil
   status=HACKED limit=999` rendered as `query=evil status=HACKED limit=999
   status=ALL …` and every reader that splits the line into fields — a
@@ -2255,7 +2255,7 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
 
   The two lines a failed stdio handshake writes are bounded by a
   different means, because the cut above is the wrong instrument for
-  them (#261): one of the two is no tracing event, so no sink reaches
+  them: one of the two is no tracing event, so no sink reaches
   it, and on the other a per-field cut would still leave 1024 characters
   of the client's own frame in front of the operator, where the right
   number is none.
@@ -2287,13 +2287,13 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   the others out: `over_cap` selects `OVER_CAP_CLOSE` (the same constant
   the post-handshake refusal bails with, so one refusal keeps one
   description on either side of `initialize`); a non-cap read error
-  selects "the input stream failed before initialize" (#285). Nothing
+  selects "the input stream failed before initialize". Nothing
   client-authored enters either line — an `io::ErrorKind` name would be
   server text, and is not used. Exit status stays 1, and the
-  `probed && !over_cap && !io_failed` hangup arm (#267) still returns 0
+  `probed && !over_cap && !io_failed` hangup arm still returns 0
   ahead of both.
 - **The params caps bound content, not record size — and a total cap is a
-  decided no** (#220). Array element and map entry counts are uncapped, so
+  decided no**. Array element and map entry counts are uncapped, so
   an allowlisted value's SHAPE can still make a large record; what bounds
   one is the transport's request cap — the POST body over http, one frame
   over stdio (`BoundedLines`, #234), 4 MiB at the floor — not the
@@ -2314,7 +2314,7 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   user), http → `closed_all` (accountability for a fleet). A sink
   already in failure also gates matching calls BEFORE dispatch, so an
   outage cannot be farmed for unaudited upstream work.
-- **Gate liveness (#327).** The pre-dispatch gate reads a lock-free atomic mirror of loss state plus a peek at pending export losses; the mutex-guarded count stays authoritative for gap reporting.
+- **Gate liveness.** The pre-dispatch gate reads a lock-free atomic mirror of loss state plus a peek at pending export losses; the mutex-guarded count stays authoritative for gap reporting.
 - **Refusals are not a fingerprint.** A fail-closed refusal reuses the
   tool's existing uniform failure text, chosen by tool name alone; a
   protocol error from the router stands unchanged (swapping it would
@@ -2378,7 +2378,7 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   correlation hints, never evidence; attribution rests on the record's
   session and client anchoring, not on `trace`. `tracestate` and `baggage`
   are deliberately not stored, and as of schema v2 that is DECIDED and
-  PERMANENT rather than pending (#34): skipped, not capped. The schema has
+  PERMANENT rather than pending: skipped, not capped. The schema has
   no field for either, `tracestate` is client free text and `baggage` is
   unbounded client key/values, and a capped copy would still be a
   client-writable free-text channel into an append-only operator file —
@@ -2517,8 +2517,8 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   unioned into `guard.suppressed_ids` under the same `suppressed_ids`
   config switch, no second knob — while the counts in `scan` are recorded
   regardless of that switch. DELIBERATE verdict change: a search whose
-  scan dropped rows now records `served_filtered` (through the worst-wins
-  merge; previously such a call recorded `served`), because a search that
+  scan dropped rows records `served_filtered` through the worst-wins
+  merge, because a search that
   withheld rows IS a filtered serve; a clean scan leaves the verdict
   untouched. Client-invisible by construction (I3): the response is built
   from the window's bugs alone, byte-identical with or without drops.
@@ -2645,8 +2645,8 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   making this a correction to the stated contract rather than a new one.
   The rule this relies on is that `v` tracks structure, not meaning; it
   is stated on `SCHEMA_VERSION` itself. Splitting the tallies into two
-  fields was the cleaner end state all along, and it LANDED at schema v2
-  (#34): the split is self-announcing where the sum was silent, because a
+  fields was the cleaner end state all along, and it LANDED at schema v2:
+  the split is self-announcing where the sum was silent, because a
   v1 consumer reading `suppressed_count` now fails instead of quietly
   reading a number that means something else.
 
@@ -2746,7 +2746,7 @@ pinned by the in-crate capture test under "Testing". create_bug's single `warn` 
   `min_bug_age_days` was inert, because the gate only runs for a positive
   count, and is refused so that one sign rule covers both. Refusing the sign
   at load leaves no such value to interpret.
-- **Instants are `jiff::Timestamp` (#432).** chrono, which this replaced, is
+- **Instants are `jiff::Timestamp`.** chrono, which this replaced, is
   unmaintained (RUSTSEC-2026-0543) and stays in the dependency tree only
   through rmcp. These properties are relied on. Parsing: `creation_time` and
   the `new_since` / `changed_since` parameters go through jiff's ISO 8601
@@ -2832,7 +2832,7 @@ names an endpoint.
   operator task. Tailing still ships (`examples/otel-collector.yaml` carries
   both receivers) and is still the tamper-evidence path; native export
   answers the other half, which tailing cannot: a live stream, correlated
-  with the client's trace ids (#28), from a process that already knows the
+  with the client's trace ids, from a process that already knows the
   verdict, the rule and the session. The two are complementary and the
   example runs both — the exported body IS the file line (or the line the
   file would have carried), so a consumer deduplicates on `session` plus
@@ -2906,7 +2906,7 @@ names an endpoint.
   posts; the byte bound is measured on the exact POST body, envelope
   and all, so a busy window of large records becomes several small
   posts and a single record larger than the bound still posts alone,
-  losing at most what caused it (#326). A diagnostics byte split
+  losing at most what caused it. A diagnostics byte split
   flushes pending audit first, keeping audit first, and an inner byte
   split breaks to the outer flush so one window stays bounded. A 413
   for a batch counts as delivered:
@@ -2929,7 +2929,7 @@ names an endpoint.
   off, or failing (I15); the refusals a closed fail mode produces are the
   audit machinery's own, uniform per tool. I9 is untouched: nothing here
   reaches the guard or loosens policy.
-- **The queue bound is a COUNT, and what that costs in bytes (#235).**
+- **The queue bound is a COUNT, and what that costs in bytes.**
   `QUEUE_CAPACITY` is 2048 RECORDS per stream, never a byte budget, and
   the in-flight batch is up to `MAX_BATCH` (512) more records outside
   the queue: the drain task holds the batch in a vector while
@@ -2958,7 +2958,7 @@ names an endpoint.
   the code that logs, so count × cap is a real byte bound there. The diagnostics queue still DROPS what
   it cannot hold, where the audit queue refuses and closes the fail-mode
   gate.
-- **Decided-no: byte-bounding the queue (#235).** A byte budget (a
+- **Decided-no: byte-bounding the queue.** A byte budget (a
   `Semaphore` acquired per record in `accept`, released when the batch
   drops) would refuse audit records — and so close the gate for the whole
   server — after budget ÷ record size calls: sixteen 4 MiB records
@@ -3132,11 +3132,11 @@ wired, `server.rs` and `main.rs` are the reference.
 
 - `rmcp = { version = "3.6", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }`
   — `3.6` because `DiscoverAnswering::framed` calls
-  `AsyncRwTransport::with_max_line_length`, which 3.6 (#1049) introduced,
+  `AsyncRwTransport::with_max_line_length`, which 3.6 introduced,
   and nothing 3.7 or 3.8 added over 3.6 is compiled into this crate: 3.7
   touched only the OAuth client (`auth`, GHSA-5p52-q7pq-9fq2) and the
-  reqwest client's 401/403 handling (#1341), 3.8 only the streamable HTTP
-  client's 429/5xx status errors (#1386) and SSE reconnect stop (#1363),
+  reqwest client's 401/403 handling, 3.8 only the streamable HTTP
+  client's 429/5xx status errors and SSE reconnect stop,
   none of which this crate's features build. 3.9 is the RUSTSEC-2026-0462
   fix (unbounded Streamable HTTP client response buffering, now 16 MiB /
   64 KiB caps): the client, auth and child-process parts it changes are
@@ -3227,7 +3227,7 @@ wired, `server.rs` and `main.rs` are the reference.
   bump gating re-init fails it loudly, and it should then be re-scoped or
   retired rather than taught to accept a refusal. `get_info` pins
   `DEFAULT_PROTOCOL_VERSION` rather than inheriting `ProtocolVersion::default()`,
-  which moves with the SDK — and did, in rmcp 3.5 (#1105), to `2026-07-28`,
+  which moves with the SDK — and did, in rmcp 3.5, to `2026-07-28`,
   a revision with no handshake. The first handshake's wire answer would
   survive inheriting it, because the SDK re-runs `negotiate_protocol_version`
   over the handler's result (`service/server.rs:699`; over http too, through
@@ -3366,30 +3366,30 @@ wired, `server.rs` and `main.rs` are the reference.
   info, `handler/server.rs:388`, leaving it set), and both it and its reader are
   `pub(crate)`, so nothing in this build can reset it.
   `handler/server.rs:109-131` then refuses every subsequent request but
-  `initialize` that carries no `_meta` with -32602. A probe used to be exactly
+  `initialize` that carries no `_meta` with -32602. A probe is exactly
   such a frame, so a client that discovers and then opens an ordinary session
-  found every call refused (#267): the reporter's Antigravity/Go SDK 1.7 chain
+  would find every call refused: the reporter's Antigravity/Go SDK 1.7 chain
   (`mcp/client.go`: probe, retry on -32022 with a served revision, then legacy
-  `initialize`) broke on ANY probe, served or refused. Worse, a probe rmcp
-  itself refuses — no `_meta` at all — ended the PROCESS with
+  `initialize`) would break on ANY probe, served or refused. Worse, a probe
+  rmcp itself refuses — no `_meta` at all — would end the PROCESS with
   `ExpectedInitializeRequest` after answering, logging the whole frame on the
-  way out (#261). Since #1248 rmcp answers a pre-init `discover` on a bootstrap
-  peer without flipping the flag, and since #1322 it answers a `_meta`-free or
+  way out. rmcp answers a pre-init `discover` on a bootstrap
+  peer without flipping the flag, and it answers a `_meta`-free or
   unserved request in-band and keeps waiting — so bare 3.17.0 no longer commits
-  on a probe nor ends the process for a refused request. Since the fix for
-  #1506 a client notification before the first request is dropped, not refused:
+  on a probe nor ends the process for a refused request. A client
+  notification before the first request is dropped, not refused either:
   the pre-init loop logs it at debug and keeps waiting, so a pre-`initialize`
   notification no longer ends the process either —
   `stdio_a_pre_initialize_notification_is_dropped_and_initialize_completes`
   pins the tolerance, and the `Frame::Notification` arm of `serve_failure`
   has no row on this version. Since 3.6 the same
-  is true of a frame that is not any one JSON-RPC shape (#1283): `method`
+  is true of a frame that is not any one JSON-RPC shape: `method`
   beside `result` or `error`, those two together, or `method` with an `id`
   of `null`, is refused -32600 in-band with no id, where 3.5 read it as the
   nearest shape — a request with a float or null id was a NOTIFICATION,
   which before `initialize` ended the process (#261's path) and in-session
-  was dropped — and an integral float id (`1.0`) is read as that integer
-  (#1346). Pinned over the real pipes by
+  was dropped — and an integral float id (`1.0`) is read as that integer.
+  Pinned over the real pipes by
   `stdio_a_pre_initialize_float_id_request_is_refused_in_band_and_the_session_survives`
   and `stdio_an_in_session_frame_with_method_and_result_is_refused_not_served`,
   both of which fail on a 3.5 lock. What #1263
@@ -3401,8 +3401,8 @@ wired, `server.rs` and `main.rs` are the reference.
   span and gets rmcp's `response error` WARN on an error reply, and is
   abandoned when rmcp's 5 s drain runs out after stdin closes or an
   over-cap frame closes the transport — its upstream call can land with
-  no reply and no record, the gap every later stdio call already had
-  (#319). Since rmcp 3.6 (#1333) the drain's end also cancels every
+  no reply and no record, the gap every later stdio call already had.
+  Since rmcp 3.6 the drain's end also cancels every
   outstanding request's `RequestContext.ct`; the handler future itself is
   not dropped, this build's handlers read no `ct`, and the record is
   written after the dispatch returns, so that cancellation changes nothing
@@ -3417,7 +3417,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `BoundedLines` included — though a probe no longer moves rmcp past its
   pre-`initialize` loop, so a `ping` after one is answered `{}` there instead of
   refused -32601 by the per-request handler (`handler/server.rs:143-149`), where
-  a probe used to leave it. The answer is QUEUED on the wrapper and driven by
+  a probe leaves it. The answer is QUEUED on the wrapper and driven by
   the next `receive`, never awaited inside one: rmcp polls `receive` as one arm
   of a `select!` (`service.rs:1480`) and drops that future whenever another arm
   wins, so an inline await loses the reply — and the probe with it — to any
@@ -3441,10 +3441,10 @@ wired, `server.rs` and `main.rs` are the reference.
   only: the session survives it. What every probe does move is where a hangup
   lands — rmcp is still waiting for its first committing frame, so a probe-only
   client's EOF returns `ServerInitializeError::ConnectionClosed` from `serve`
-  where it used to return a live session. `main` reads that as the peer hangup
-  it is and exits 0, as before #267, but only where
+  instead of returning a live session. `main` reads that as the peer hangup
+  it is and exits 0, but only where
   `DiscoverAnswering::answered` says a probe was answered AND the frame cap is
-  untripped AND the input stream did not fail (#285): an over-cap frame
+  untripped AND the input stream did not fail: an over-cap frame
   closes the transport the same way and stays a failure exit
   (`stdio_a_probe_then_an_over_cap_frame_still_exits_one`); a failed read
   does too (`stdio_a_pre_initialize_stdin_error_is_classified_as_failed`).
@@ -3458,7 +3458,7 @@ wired, `server.rs` and `main.rs` are the reference.
   routes.** In rmcp 3.17.0 the session branch of `handle_post`
   (`transport/streamable_http_server/tower.rs`) checks the header against
   `has_session` before it routes on it, 404s an id it does not know, and
-  since rmcp 3.6 (#1377) answers a session-less POST that is not
+  since rmcp 3.6 answers a session-less POST that is not
   `initialize` with 400 `Session ID is required` where 3.5 answered 422
   `Unexpected message` — before any handler, so unrecorded either way, as
   is the stateless branch's new 400/-32600 for a posted JSON-RPC response
@@ -3492,7 +3492,7 @@ wired, `server.rs` and `main.rs` are the reference.
   still receives the message, and that the stateless branch still validates no
   session. Deliberate consequence: a stateless request records no session id
   even when the caller innocently echoed one, because a forgeable id is worse
-  than none (#34). Since stage 2 that covers SERVED calls as well as refused
+  than none. Since stage 2 that covers SERVED calls as well as refused
   ones — the hazard widened with the lifecycle, and the served half is the
   worse one, since those forged records would describe work that actually
   happened. Over stdio the same lifecycle keeps its id: it is minted from the
@@ -3548,7 +3548,7 @@ wired, `server.rs` and `main.rs` are the reference.
   nothing.** The serve loop dispatches each request through
   `spawn_service_task` (`service.rs:1390`, a bare `tokio::spawn` at
   `:1395`) and DROPS the returned `JoinHandle`; the reply is sent from
-  inside that task, at its end (`:1692`). Since rmcp 3.4 (#1263) that
+  inside that task, at its end (`:1692`). Since rmcp 3.4 that
   includes the first request of a stdio session opened without
   `initialize` (see the stdio trap above). There is no `catch_unwind`
   anywhere in rmcp 3.17. So a tool handler that panics unwinds its own task
@@ -3562,7 +3562,7 @@ wired, `server.rs` and `main.rs` are the reference.
   record at all, and "presence, never content" assumes the record exists.
   Found by a hand-applied mutant in `quicksearch_window` — arithmetic that
   divides by zero — which hung the in-process test client instead of
-  failing it (#253).
+  failing it.
 
   **Decided: catch the unwind at bugwarden's dispatch boundary.**
   `BugWarden::dispatch` (server.rs) is the single place `call_tool` reaches
@@ -3610,7 +3610,7 @@ wired, `server.rs` and `main.rs` are the reference.
   everybody else. Fail closed for the *request*, which errors, not for the
   process.
 
-  **The panic hook (#270).** `panic_hook::install`, which `main` calls
+  **The panic hook.** `panic_hook::install`, which `main` calls
   immediately after the subscriber is initialized — after the `if`/`else`,
   so both the OTLP and the plain branch get it — replaces std's default
   hook. That matters most over stdio, where fd 2 is the pipe the MCP host
@@ -3700,7 +3700,7 @@ wired, `server.rs` and `main.rs` are the reference.
   a client cannot repeat at will; a per-request failure a client can cause
   on demand is WARN. A successful outcome that is the designed answer to
   a client-triggerable request is INFO, however often a client can
-  repeat it (#320). A panic is a server bug an operator must learn about,
+  repeat it. A panic is a server bug an operator must learn about,
   once — so the hook's FIRST line in a process is ERROR and every later
   one is WARN, same text and same fields, an `AtomicBool::swap` deciding
   which. A deployment that pages on ERROR is therefore paged once for a
@@ -3712,7 +3712,7 @@ wired, `server.rs` and `main.rs` are the reference.
   the process, `audit.rs`'s sink diagnostic is rate-limited, and `main.rs`'s
   signal-arming failure runs at most once per signal kind at startup — so
   none of them is a lever a client can pull twice. `stdio.rs`'s over-cap
-  refusal LEFT that enumeration under this same rule (#272), and which half
+  refusal LEFT that enumeration under this same rule, and which half
   of the rule moved it matters: a client that reconnects can cause every
   line a refusal writes, so repeatability alone would demote all of them.
   What separates them is the other half. The reader's line reports a
@@ -3721,7 +3721,7 @@ wired, `server.rs` and `main.rs` are the reference.
   there is no operator action behind it at all, and it is WARN now, text
   unchanged. `main`'s line says something a client cannot make routine:
   that this PROCESS is over. That is the statement every handshake-failure
-  arm makes (#261), it happens once in a process's life however often a
+  arm makes, it happens once in a process's life however often a
   peer reconnects, and it is what the level is being kept for, so it stays
   ERROR. The post-handshake half writes no such line — `main` bails out of
   `waiting()` without one — so a refused frame costs bugwarden one ERROR
@@ -3796,13 +3796,13 @@ wired, `server.rs` and `main.rs` are the reference.
   `the_x_mcp_header_tripwire_fires_at_every_planted_position` is its canary,
   because a walk over zero annotations passes even when gutted. The check is
   deliberately broader than rmcp's functional read, which in 3.17.0 is
-  every `properties` chain from the schema root, nested included since 3.6
-  (#1359), string-valued and non-empty only (`collect_property_annotations`
+  every `properties` chain from the schema root, nested included since 3.6,
+  string-valued and non-empty only (`collect_property_annotations`
   behind `param_header_annotations`; `validate_param_header_annotations` is
   the client-side validation, and since #1359 rejects the key on the root
   and anywhere OFF such a chain — under `items`, `$defs`, `definitions`,
   `patternProperties`, `dependentSchemas`, a composition or a conditional
-  keyword — where 3.5 refused only nested `properties`; since 3.10 (#1428)
+  keyword — where 3.5 refused only nested `properties`; since 3.10
   it reads `dependencies` as a name-to-schema map and skips
   `dependentRequired` as property names, so a property merely NAMED like
   the key is no longer taken for it and a dependency named `default`,
@@ -3817,7 +3817,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `RequestContext`, so the schema `tower.rs` reads for `Mcp-Param-*`
   validation answers per DEPLOYMENT — the I13-pruned instance router, pinned
   by `get_tool_serves_the_pruned_instance_router_i13` — and never per
-  credential. Since rmcp 3.6 (#1349) there is no schema cache: the stateless
+  credential. Since rmcp 3.6 there is no schema cache: the stateless
   path reads `get_tool` off the service the factory builds for that very
   request, the session path builds one per lookup (`tool_schema`), and so
   the factory — `server.clone()`, side-effect free, no record — now runs
@@ -3833,7 +3833,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `a_stray_mcp_param_header_is_inert_on_the_per_request_path`
   (http_transport_wiremock.rs) pins over real http: each leg byte-identical
   to ITSELF with a stray header, without one, and with it duplicated — rmcp
-  3.5 (#1274) rejects a repeated `Mcp-Method`, `Mcp-Name` or ANNOTATED
+  3.5 rejects a repeated `Mcp-Method`, `Mcp-Name` or ANNOTATED
   `Mcp-Param-*`, and an unannotated one is never read, so the duplicate is
   as inert as the single (the two legs differ from each
   other — one is served, one refused). The refusal itself is pinned by
@@ -3864,7 +3864,7 @@ wired, `server.rs` and `main.rs` are the reference.
   | `cancellation_token` | fresh token | **set** (main.rs) — a child of the process token |
   | `allowed_origins`, and the private flag `enforce_origin_validation()` sets | `[]`, flag unset, i.e. validation off | inherited, deliberately |
   | `stateless_protocol_metadata_required` | `false` | inherited, deliberately — #34 decided it (see below) |
-  | `legacy_session_mode` | `true` | inherited — sessions for the handshake revisions; `initialize` always takes that path (#1228); non-initialize `2026-07-28` still routes statelessly |
+  | `legacy_session_mode` | `true` | inherited — sessions for the handshake revisions; `initialize` always takes that path; non-initialize `2026-07-28` still routes statelessly |
   | `session_store` | `None` | inherited |
   | `json_response` | `false` | inherited |
   | `sse_keep_alive` / `sse_retry` | 15 s / 3 s | inherited |
@@ -3885,7 +3885,7 @@ wired, `server.rs` and `main.rs` are the reference.
   cap with no rmcp 2.2 equivalent: kept as a memory bound, but it also
   ceilings `add_attachment`, so a fixed value silently overrides the
   operator's `global.max_attachment_bytes` — at the SDK's 4 MiB, base64
-  expansion alone put every decoded cap above ~3 MiB out of reach (#52). It is
+  expansion alone put every decoded cap above ~3 MiB out of reach. It is
   therefore **derived** from the policy, in `max_request_body_bytes`
   (server.rs), reached through `BugWarden::request_body_cap` — one place
   reads the policy field, so a deployment and its tests cannot size the
@@ -3910,7 +3910,7 @@ wired, `server.rs` and `main.rs` are the reference.
   decoded is not honored on either transport.
 
   **That number is the request cap, not an HTTP one, and it has two
-  enforcement points** (#234). Over http rmcp's tower layer measures the POST
+  enforcement points**. Over http rmcp's tower layer measures the POST
   body in `expect_json` and answers a bare `413`. Over stdio the same
   number bounds one newline-delimited frame, in `crate::stdio::BoundedLines`
   — an `AsyncRead` wrapper `BugWarden::stdio_transport` puts around stdin,
@@ -3920,7 +3920,7 @@ wired, `server.rs` and `main.rs` are the reference.
   already delivered). Without it rmcp 3.5's `read_until(b'\n', &mut
   line_buf)` grew an unbounded `Vec` for a peer that never sent a delimiter:
   the http half was bounded and the stdio half was not. Since rmcp 3.6
-  (#1049) `AsyncRwTransport` bounds a line itself, at a fixed
+  `AsyncRwTransport` bounds a line itself, at a fixed
   `DEFAULT_MAX_LINE_LENGTH` of 16 MiB — and DISCARDS a longer one, logging
   ERROR and reading on, which is the skip-and-resume rejected two bullets
   down, at a number this build's derived cap may exceed (its ceiling is
@@ -3970,7 +3970,7 @@ wired, `server.rs` and `main.rs` are the reference.
   compares the request size against the derived cap, because nothing
   server-side recorded the attempt.
 
-  **What one refused frame writes** (#272), measured on the shipped binary at
+  **What one refused frame writes**, measured on the shipped binary at
   the default filter, in order. Before `initialize`: `bugwarden::stdio` at
   WARN, naming the cap and the close; `rmcp::transport::async_rw` at ERROR,
   echoing this reader's error `Display` (rmcp logs every read error there
@@ -3995,7 +3995,7 @@ wired, `server.rs` and `main.rs` are the reference.
   three ERROR sites only the read-error one is reachable through this
   transport: one sits behind a `Serde` arm that already catches every error
   `try_parse_with_compatibility` can return, and the over-long-line one
-  (#1049) needs the bound `framed` switches off. `off` therefore removes the echo
+  needs the bound `framed` switches off. `off` therefore removes the echo
   and nothing else. What it does cost is stated here rather than paid by
   default: that ERROR is EVERY read error rmcp sees, not only a refused frame.
   A genuine stdin I/O failure after the handshake is the same line, and there
@@ -4009,7 +4009,7 @@ wired, `server.rs` and `main.rs` are the reference.
   directive stays OUT of the default filter: a default that hides a genuine
   read error is worse than a noisy refusal. Pre-handshake, the same `EIO`
   is classified: `serve` returns `ConnectionClosed` and `main` names it a
-  failed input stream rather than a hangup (#285).
+  failed input stream rather than a hangup.
 
   Not done, deliberately: emitting a null-id `-32700` on stdout before
   closing. It is new stdout-after-close behaviour bought for a nicety, and
@@ -4041,10 +4041,10 @@ wired, `server.rs` and `main.rs` are the reference.
   the same terms: it is a memory-tuning number, not bug data, and the holder
   is someone the operator issued a token to. `--insecure-no-auth` restores
   the older, wider exposure to everyone — one more thing that flag hands
-  out. If a per-caller identity (#32) changes this calculus, revisit here
+  out. If a per-caller identity changes this calculus, revisit here
   and at the add_attachment row together. The `cancellation_token` is named so
   SIGINT and SIGTERM tear the live transport down with the process instead of
-  leaving it to outlive the shutdown. Since rmcp 3.9 (#1427) that cancel
+  leaving it to outlive the shutdown. Since rmcp 3.9 that cancel
   reaches each stateful session's worker too, which until then ran on a
   token of its own: the serve loop stops at the signal, waits up to 2 s for
   calls in flight, and rmcp then closes the session. Measured on the binary
@@ -4052,8 +4052,8 @@ wired, `server.rs` and `main.rs` are the reference.
   the signal, where a 3.8 lock kept dispatching until the process exited;
   such a request is answered an empty `200` during the wait and `404`
   (`Session not found`) once the session is closed. An `initialize` still
-  inside its handler at the signal is answered `500`, where the handshake
-  used to complete. rmcp's own lines for this are `task cancelled` and
+  inside its handler at the signal is answered `500` instead of completing
+  the handshake. rmcp's own lines for this are `task cancelled` and
   `serve finished quit_reason=Cancelled` at INFO, a WARN when the wait runs
   out, and two ERROR lines beside that `500`. The same on both locks in
   every case measured: the exit code, the time to exit, the fate of a
@@ -4096,13 +4096,13 @@ wired, `server.rs` and `main.rs` are the reference.
   `--allowed-hosts` covers the other row. It is inherited rather than named
   because the empty default IS the disabled state: `validate_origin_header`
   skips the check for an empty list, so naming it would assert nothing the
-  default does not already say. rmcp 3.4 (#1192) changed how: the skip now
+  default does not already say. rmcp 3.4 changed how: the skip now
   also requires a new private flag to be unset, which only
   `enforce_origin_validation()` sets and `disable_allowed_origins()` clears,
   and `origin_is_allowed` lost the empty-list shortcut it had in rmcp 3.2.
   Once validation is on, the same change answers a malformed or non-UTF-8
   Origin 403 where rmcp 3.2 answered 400; this build never turns it on.
-  rmcp 3.5 (#1270) then changed what a non-empty list matches — `:*` for
+  rmcp 3.5 then changed what a non-empty list matches — `:*` for
   any port, an explicit port against the scheme default when the `Origin`
   omits it, a portless entry still any port but deprecated, with a warning
   per such entry when `StreamableHttpService::new` runs — and the empty
@@ -4121,7 +4121,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `false` while this build serves the legacy revisions: rmcp clients negotiated
   below `2026-07-28` do not attach that metadata, so enabling it refuses their
   ordinary requests, and the field's own rustdoc says a server using it should
-  advertise only `2026-07-28` and later. Adopting the revision (#34) therefore
+  advertise only `2026-07-28` and later. Adopting the revision therefore
   had to pick one — enforce at the transport and drop `2024-11-05` through
   `2025-11-25`, or keep them and enforce in the handler. **DECIDED 2026-08-05:
   keep the legacy revisions and enforce in the handler**, so this field stays
@@ -4129,7 +4129,7 @@ wired, `server.rs` and `main.rs` are the reference.
   replacing it. Flipping it to `true` is not a tuning knob: it silently drops
   every revision this build served before. The rejected alternative is rejected
   on timing, not on cleanliness — transport-level enforcement is the tidier
-  mechanism, but `2026-07-28` became rmcp's own `LATEST` only in 3.5 (#1105),
+  mechanism, but `2026-07-28` became rmcp's own `LATEST` only in 3.5,
   and even rmcp's client still opens with `initialize` in the lifecycle
   `ServiceExt::serve` defaults to (`ClientLifecycleMode::Initialize`;
   `Discover` and `Auto` are opt-in) — on that path 3.5 seeds per-request
@@ -4358,7 +4358,7 @@ wired, `server.rs` and `main.rs` are the reference.
   109 with a 109 row per tool, holds nothing but 109 for
   update_bug_dependencies and mark_as_duplicate, and repeats no key;
   create_bug and add_attachment are not in that table, and create_bug's own
-  hints (#475) appear only with no rules, discovery on and no custom field,
+  hints appear only with no rules, discovery on and no custom field,
   for codes 50/51/104/105/106/107 alone, under the unchanged first line
   and without Bugzilla's text; hint texts carry no
   digit, `#` or newline; line 1 equals `audit_refusal_text` for all seven
@@ -4371,7 +4371,7 @@ wired, `server.rs` and `main.rs` are the reference.
   line, the `warn` line carries the status and code but no text and the
   text rides a `debug` line, and a duplex drive of all six tools shows
   each arm wired to it, the `server_info` legs logging per endpoint; and
-  the `comment_count` drop (#340) — `project_fields` omits the tally even
+  the `comment_count` drop — `project_fields` omits the tally even
   when requested and the full-body strip keeps neighboring fields, both
   with neighbors asserted surviving; and the abandonment machinery — a
   zero-request drain records no upstream block while a post-request one
@@ -4425,7 +4425,7 @@ wired, `server.rs` and `main.rs` are the reference.
   corpus with a drop in each chunk pins the per-chunk `extend`/`+=`);
   assess() deny for embargoed group; min-age deny; one fetch per distinct
   id whatever the answer (nonexistent vs withheld cost the same), repeated
-  ids fetched once, no batch to poison; the transient GET retry (#474) —
+  ids fetched once, no batch to poison; the transient GET retry —
   429 then 200 grants in two attempts (stats count both), 429 exhaustion
   denies after three, a 500 is not retried, disclosable retries a 429, a
   POST is not retried on a 429, a timed-out GET retries once and can
@@ -4708,7 +4708,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `code: refused` on a 500
   (I2). Header key order is pinned as sorted-with-`bugs`-first in a unit
   test, since the tool description promises clients a shape; and the
-  quicksearch predicate gate (#337) — bare terms, quoted phrases,
+  quicksearch predicate gate — bare terms, quoted phrases,
   `#`-id lists and servable predicates (`product`/`status`/`summary`/`P`
   shorthand) search, while each refused class
   (link/content/attachment/visibility/shortcut/alias/unknown/unbalanced)
@@ -4727,7 +4727,7 @@ wired, `server.rs` and `main.rs` are the reference.
   deterministic assertion can pin, deadline-razor waits whose only
   divergence is a measure-zero timing window, and operator pairs provable
   from their guards; and the
-  `comment_count` drop (#340) — a BMO-shaped fixture carrying the tally
+  `comment_count` drop — a BMO-shaped fixture carrying the tally
   is stripped on the bug_info default, bug_info projected, and
   quicksearch projected paths alike, with neighbors asserted surviving.
 - Integration tests (crates/bugwarden/tests/preflight_wiremock.rs,
@@ -4768,7 +4768,7 @@ wired, `server.rs` and `main.rs` are the reference.
   the end-to-end proof that the wire `_meta` is read from where the SDK
   delivers it (`RequestContext.meta`), not from the params-struct field
   that stays empty over serialized transports; and the derived POST body
-  cap (#52) — a ~5 MiB body is ADMITTED by a server whose policy sets
+  cap — a ~5 MiB body is ADMITTED by a server whose policy sets
   `max_attachment_bytes = 6 MiB`, refused (413) once past that policy's
   derived cap, and the very same body is refused under the default policy,
   where the 4 MiB floor stands. The unit derivation itself is pinned in
@@ -4778,14 +4778,14 @@ wired, `server.rs` and `main.rs` are the reference.
   decoded lands exactly on the 64 MiB ceiling, one quantum below it still
   derives and one above clamps; and `u64::MAX` clamps to the ceiling rather
   than panicking, wrapping, or saturating into an unbounded body. Host
-  validation (#117): an unparsable `--allowed-hosts` entry (`*`) is a
+  validation: an unparsable `--allowed-hosts` entry (`*`) is a
   startup error from `Cli::checked_allowed_hosts`, reached through
   `http_server_config` — the call `serve_http` and these tests take — and
   called by `main` itself before the policy load, the client, the
   preflight, the OTLP probe and the audit sink (see "Startup validation"),
   so it cannot reach rmcp as a silent deny-all. The info
   line and the unparsable refusal are also pinned in server.rs / config.rs
-  unit tests (deleting either fails a test). Session-id provenance (#180),
+  unit tests (deleting either fails a test). Session-id provenance,
   driven over the raw wire because the value in question is a header no
   rmcp client exposes: the `initialize` record carries the id rmcp minted
   and returned on the RESPONSE, and a tool call in that session carries
@@ -4861,12 +4861,12 @@ wired, `server.rs` and `main.rs` are the reference.
   lacks an `env` fallback, and `tests/common/scrub_env.rs` holds the
   shared child-env scrub list to that same set, asserted from every
   spawning binary. That list also drops the eight proxy variables
-  hyper-util reads (#239), which covers a spawned child's own calls and
+  hyper-util reads, which covers a spawned child's own calls and
   nothing else: the in-process harnesses, and the production client they
   drive against a loopback wiremock, assume no ambient proxy without a
   loopback bypass, stated once in `tests/common/pinned_cli.rs`. A
-  repo-wide `.cargo/config.toml` `[env] NO_PROXY` was decided against
-  (#247): cargo's `[env]` cannot override a caller's value without
+  repo-wide `.cargo/config.toml` `[env] NO_PROXY` was decided against:
+  cargo's `[env]` cannot override a caller's value without
   `force`, and hyper-util reads `NO_PROXY` before `no_proxy`, so an
   installed uppercase default would shadow a developer's lowercase list
   under every `cargo run`.
@@ -4894,7 +4894,7 @@ wired, `server.rs` and `main.rs` are the reference.
   reqwest bounds because there is no single future to wrap — so a request
   the server never answers fails ONE test rather than parking the binary
   and everything cargo queues behind it, #254), and that recovery line is
-  pinned at WARN rather than ERROR (#270), which is a level decision and
+  pinned at WARN rather than ERROR, which is a level decision and
   not a weakened assertion — the same test also refuses a line that still
   says ERROR;
   the refusal map is total over the full router; responses are
@@ -4921,7 +4921,7 @@ wired, `server.rs` and `main.rs` are the reference.
   a 400/114 upstream is served hinted, and once the sink fails the same
   call is swapped for the bare `Failed to create a comment` with the POST
   still received, the one test that reaches the swap arm with a write
-  result (#323); under `closed_writes_denials`, paired calls that differ
+  result; under `closed_writes_denials`, paired calls that differ
   only in something the guard hides (a private comment, a dropped search
   row, a scrubbed link, a `head`/`tail` window) get the identical refusal
   with the sink failing from the start and after a healthy handshake, and
@@ -4933,16 +4933,16 @@ wired, `server.rs` and `main.rs` are the reference.
   object, plus a prefix-sharing pair at each level, asserted per level
   so half a fix fails; a client key spelled like either reserved marker
   routed rather than passed through — `_overlong_keys`, and the `_len`
-  reduction itself, that one end to end as well (#241); the boundary
+  reduction itself, that one end to end as well; the boundary
   itself, in chars not bytes and with at-cap under it; and an ordinary
   record growing no marker, #220); the recorded tool name truncated on
   that same boundary at both reachable record sites, in chars not bytes
   and with at-cap under it, while the every-routed-tool walk above pins
-  each served name byte-identical (#243); the recorded request id
+  each served name byte-identical; the recorded request id
   truncated on the same boundary at both derivations — over-cap cut to
   exactly the cap, at-cap kept, chars not bytes, the out-of-contract site
   too — and end-to-end a 4x-cap string id sent by raw per-request POST
-  records exactly 1024 chars while the reply echoes the whole id (#248);
+  records exactly 1024 chars while the reply echoes the whole id;
   and trace
   enrichment (issue #28) — the strict traceparent parser (the canonical
   W3C value and its flags-00 variant parse into their ids; empty,
@@ -5169,7 +5169,7 @@ wired, `server.rs` and `main.rs` are the reference.
   `config.rs`, `http_auth.rs`, `otel.rs`, `stdio.rs` or `audit.rs` holds a
   production `expect`, `unwrap`, `panic!` or `unreachable!`; the index and
   slice sites that do exist there — `audit.rs`'s traceparent parser,
-  `audit.rs`'s export record slice (#279), `otel.rs`'s `hex_bytes`,
+  `audit.rs`'s export record slice, `otel.rs`'s `hex_bytes`,
   `stdio.rs`'s newline scan — each check the length or the position
   before they index, so no operator or client value reaches one out of
   bounds. The one numeric CLI value is `--port`, a
@@ -5263,7 +5263,7 @@ wired, `server.rs` and `main.rs` are the reference.
   so the preflight is a real `whoami`, the refused http start leaves no
   audit file and made no request, and a stdio start with the same value
   runs past startup. A malformed `--audit-config` document is held to it
-  in every audit-config mode (#329): file alone, file beside an endpoint,
+  in every audit-config mode: file alone, file beside an endpoint,
   `none` without one, and no decision beside an endpoint — the refused
   start names the configuration, made no Bugzilla or collector request,
   and left no audit file.
@@ -5291,16 +5291,16 @@ wired, `server.rs` and `main.rs` are the reference.
   that only `return Ok(())` cannot go green on an EOF the harness handed
   it: the test's `Server` takes stdin out of the `Child` at spawn and
   holds it past `Child::wait`, which closes whatever stdin the `Child`
-  still owns. The same spawned binary pins the stdio frame cap (#234) on
+  still owns. The same spawned binary pins the stdio frame cap on
   three rows: 5 MiB with NO delimiter, written before the handshake, after
-  an answered `server/discover` probe (#267) and after a completed
+  an answered `server/discover` probe and after a completed
   handshake, each of which must exit `1` within the same bound and log
   bugwarden's own cap line — served on a bare `stdio()` no row exits at all,
   and without the over-cap flag `main` checks after `waiting()` the
   post-handshake row exits `0`, which is what rmcp's silent close makes of
   it. The needle is bugwarden's line, not rmcp's `Error reading from
   stream`, so an SDK reword cannot pass for the bound. All three rows also
-  read the LEVELS off the same stderr (#272): the cap line is a WARN, the
+  read the LEVELS off the same stderr: the cap line is a WARN, the
   ERROR lines carrying a target of this workspace's own number exactly one
   (`serving error`) before the handshake and none after it, and rmcp's echo
   is still an ERROR on `rmcp::transport::async_rw` — asserted rather than
@@ -5309,8 +5309,8 @@ wired, `server.rs` and `main.rs` are the reference.
   I/O error is a separate row
   (`stdio_a_pre_initialize_stdin_error_is_classified_as_failed`, Linux):
   closing the pty master under an outstanding slave read must classify as
-  "the input stream failed before initialize", not "the stream ended"
-  (#285). The `serving error` line of every handshake-failure arm is
+  "the input stream failed before initialize", not "the stream ended".
+  The `serving error` line of every handshake-failure arm is
   pinned at ERROR in the same file (`assert_over_cap_exit`,
   `assert_bounded_handshake_failure`), so none of those arms can be
   demoted unnoticed; before this, no test read either arm's level. A
@@ -5319,7 +5319,7 @@ wired, `server.rs` and `main.rs` are the reference.
   the wrong path, and no unit capture sees it.
 - Startup-wiring tests (crates/bugwarden/tests/binary_startup_policy.rs,
   the SHIPPED BINARY): the three `main.rs` sites only a process executes,
-  which is why a hand mutation run found all three bare (#269). The I9
+  which is why a hand mutation run found all three bare. The I9
   tightening `policy.global.read_only |= cli.read_only` is driven from
   both sides. A `read_only = true` policy delists the write tools on its
   own AND still does with `--read-only` on top, `^=` there RE-ENABLING
@@ -5448,7 +5448,7 @@ wired, `server.rs` and `main.rs` are the reference.
   into several posts below the count limit, splits a count-full batch
   of large records by bytes, posts a lone oversized record alone, keeps
   audit first across a diagnostics byte split, and counts a 413 as
-  delivered with no gap and no loss (#326); the shutdown tail splits
+  delivered with no gap and no loss; the shutdown tail splits
   over-bound batches within the byte bound on both streams, and
   exact-bound batches post once; an always-413 collector
   refuses the probe fast with the limit message on one attempt; and

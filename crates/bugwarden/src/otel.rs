@@ -131,7 +131,7 @@ const LOGS_PATH: &str = "/v1/logs";
 /// encoded, in flight) times a record, and a record is as large as the
 /// call it describes: nothing caps one below the transport's own request
 /// cap. Still a count on purpose — DESIGN.md, "OTLP export", has the
-/// bytes and the rejected byte budget (#235).
+/// bytes and the rejected byte budget.
 const QUEUE_CAPACITY: usize = 2048;
 
 /// Most records in one export request. The drain task holds the batch
@@ -1522,7 +1522,7 @@ mod tests {
     /// A collector address bare by the probe's rule
     /// (`tests/common/refused.rs`): the rows below that use it shut the
     /// pipeline down before a record is queued, so nothing here ever
-    /// opens a connection and there is no wait to buy out (#280). A row
+    /// opens a connection and there is no wait to buy out. A row
     /// that posts to the collector takes [`refused_base_url`] instead.
     const NO_COLLECTOR: &str = "http://127.0.0.1:1";
 
@@ -3378,7 +3378,7 @@ mod tests {
         // atomic directly — so this pins otherwise-dead surface: true
         // before any attempt, false after a failed delivery. The refused
         // address is probed, not a bare literal: this row posts, and a box
-        // filtering port 1 would cost the client timeout instead (#280).
+        // filtering port 1 would cost the client timeout instead.
         let cfg = resolve(&env(&refused_base_url()))
             .expect("resolves")
             .expect("export is on");

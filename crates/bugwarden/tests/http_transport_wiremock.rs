@@ -44,7 +44,7 @@
 //! - `session_info` taking the audit `session.id` from the `mcp-session-id`
 //!   REQUEST header again, which leaves every `initialize` record without
 //!   the id that would join it to its own session and lets a stateless
-//!   caller file a refusal under a live session's id (#180);
+//!   caller file a refusal under a live session's id;
 //! - serving on a bare `LocalSessionManager` instead of
 //!   `AuditedSessionManager`, or a wrapper that stamps in only one of
 //!   `initialize_session` / `create_stream`, mints a fresh id per message,
@@ -54,7 +54,7 @@
 //!   because the stateless refusal's id is absent either way.
 //! - parsing the harness `Cli` through a command that still carries its
 //!   `env` fallbacks, which lets the runner's environment decide what a
-//!   test resolves (#190).
+//!   test resolves.
 
 use std::io::Write as _;
 use std::net::SocketAddr;
@@ -101,7 +101,7 @@ use raw_client::raw_client;
 /// what drifted in #190, having lost `read_only` while still claiming to be
 /// complete. That is the whole of the claim; what the rest of the
 /// environment still does to an in-process test — `http_proxy` above all —
-/// is stated once in `common/pinned_cli.rs` (#239). `key_file` is then the
+/// is stated once in `common/pinned_cli.rs`. `key_file` is then the
 /// only field a caller varies.
 fn http_cli(mock: &MockServer, key_file: Option<&std::path::Path>) -> Arc<Cli> {
     let uri = mock.uri();
@@ -602,11 +602,11 @@ async fn a_handshake_free_call_is_refused_and_never_names_a_client() {
     // rmcp 3.10.0 routes to its handshake-free lifecycle when the request's
     // revision is 2026-07-28 or newer, or `_meta` carries BOTH
     // `protocolVersion` and `clientCapabilities` — not for `initialize`,
-    // which always takes the session path (#1228). The body below sends
+    // which always takes the session path. The body below sends
     // both keys at 2025-11-25 deliberately: serving 2026-07-28 did not
     // close that second shape — a PRE-2026 non-initialize with both keys
     // still reaches a handler with no `initialize` behind it and a peer
-    // named `rmcp`/<sdk version> (#204), a client the server never spoke
+    // named `rmcp`/<sdk version>, a client the server never spoke
     // to, and it declares a lifecycle its own revision does not define.
     // Drop `clientCapabilities` and it takes the session path instead,
     // proving nothing. Narrowing SUPPORTED_PROTOCOL_VERSIONS cannot close
@@ -696,7 +696,7 @@ async fn a_handshake_free_call_is_refused_and_never_names_a_client() {
         "the guard never ran, so no verdict may be recorded"
     );
     // Nothing was dispatched, so there is no payload — absent, not zero, or
-    // a size aggregation averages in a call that returned nothing (#145).
+    // a size aggregation averages in a call that returned nothing.
     assert_eq!(calls[0].outcome.response_bytes, None);
 }
 
@@ -971,7 +971,7 @@ async fn traceparent_over_http_lands_in_the_audit_record() {
 /// refuses is answered `413` with no JSON-RPC message at all — and
 /// answered mid-write, before the body it is refusing has been read, which
 /// is why the status line comes off a raw socket rather than a reqwest
-/// round-trip the peer's reset would discard (#167).
+/// round-trip the peer's reset would discard.
 async fn initialize_body_of(addr: SocketAddr, bytes: usize) -> String {
     let request = |title: String| {
         json!({
@@ -1365,8 +1365,7 @@ async fn a_refused_call_in_a_session_keeps_its_session_anchor() {
     // declaration, which is deliberately broader than rmcp's stateless
     // routing: such a declaration without `clientCapabilities` stays on
     // the session branch (see that function's rustdoc), so the refusal is
-    // recorded with the real minted id and joins its own `initialize`
-    // (#180).
+    // recorded with the real minted id and joins its own `initialize`.
     //
     // The `MCP-Protocol-Version` header is load-bearing: without it rmcp
     // answers -32020 ("request _meta protocolVersion requires
@@ -1436,7 +1435,7 @@ async fn a_refused_call_in_a_session_keeps_its_session_anchor() {
     );
 }
 
-// ---------- the 2026-07-28 per-request lifecycle (#34) ----------
+// ---------- the 2026-07-28 per-request lifecycle ----------
 
 /// The revision whose requests carry their own context instead of
 /// negotiating one.
@@ -1617,7 +1616,7 @@ async fn a_per_request_call_records_the_client_it_declares() {
     );
 }
 
-/// The record's cap on `request.id`, in characters (#248). Not importable:
+/// The record's cap on `request.id`, in characters. Not importable:
 /// `PARAM_VALUE_MAX_CHARS` is private to `server.rs`, where the unit test
 /// pins the boundary; this end-to-end pins the NUMBER a deployment writes.
 const RECORDED_ID_MAX_CHARS: usize = 1024;
@@ -2040,7 +2039,7 @@ async fn an_initialize_whose_mcp_method_header_contradicts_its_body_mints_no_ses
 
 #[tokio::test]
 async fn a_duplicated_sep_2243_header_is_refused_before_any_handler() {
-    // rmcp 3.5 (#1274): `header_str` reads `Mcp-Method`, `Mcp-Name` and an
+    // rmcp 3.5: `header_str` reads `Mcp-Method`, `Mcp-Name` and an
     // annotated `Mcp-Param-*` as singletons and refuses a repeat, where
     // 3.4 took the first value and served the call. The refusal is the
     // transport's (-32020, naming the header and nothing else), before
@@ -2208,7 +2207,7 @@ async fn a_per_request_call_cannot_reach_a_tool_the_deployment_pruned_i13() {
 
     // Count the delta, never match a path: both tools hit `/rest/bug` with no
     // trailing segment, so a `contains("/rest/bug/")` match is
-    // vacuous (#193).
+    // vacuous.
     // A leak shows up as create_bug's refused-path padding classify
     // (`GET /rest/bug?id=0`): drop that padding and only byte-identity still
     // catches a prune regression.
@@ -2355,7 +2354,7 @@ async fn a_stray_mcp_param_header_is_inert_on_the_per_request_path() {
     // server.rs keeps it that way — so the loop has nothing to iterate and a
     // stray `Mcp-Param-*` header changes NEITHER answer: each leg is
     // byte-identical to itself with one, without one, and with it twice —
-    // rmcp 3.5 (#1274) rejects a duplicated header only where it reads one,
+    // rmcp 3.5 rejects a duplicated header only where it reads one,
     // and an unannotated `Mcp-Param-*` is never read — whether `get_tool`
     // found the schema or not. (The two legs differ from each other, of
     // course — one is served, one refused.) That per-leg invariance is what
@@ -2415,7 +2414,7 @@ async fn a_stray_mcp_param_header_is_inert_on_the_per_request_path() {
 
 #[tokio::test]
 async fn a_session_less_non_initialize_post_is_refused_400_before_any_handler() {
-    // rmcp 3.6 (#1377): the session branch answers a POST that carries no
+    // rmcp 3.6: the session branch answers a POST that carries no
     // `mcp-session-id` and is not `initialize` with 400 and a fixed body,
     // where 3.5 said 422 `Unexpected message, expect initialize request`.
     // The transport's own answer: no handler, no record, no upstream.

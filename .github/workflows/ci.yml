@@ -434,10 +434,10 @@ jobs:
     # Builds the image and then RUNS it. `push: false` alone only proved the
     # image still assembles: nothing started it, so the BCI-micro base, the
     # 65532 uid, the ENV defaults and the BUGWARDEN_POLICY refuse-to-start
-    # path all shipped unverified (#202). #114 was a defect of exactly that
-    # shape. release.yml owns the push, and runs the same script on both
-    # architectures against the digests it pushed; amd64 here, on a locally
-    # loaded image, is the rehearsal every docker-touching PR gets.
+    # path all shipped unverified. release.yml owns the push, and runs
+    # the same script on both architectures against the digests it
+    # pushed; amd64 here, on a locally loaded image, is the rehearsal
+    # every docker-touching PR gets.
     needs: changes
     if: needs.changes.outputs.docker == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -474,8 +474,8 @@ jobs:
           push: "false"
 
       # The assertions live in scripts/container-smoke.sh so release.yml can
-      # run the identical set against each architecture's pushed digest
-      # (#223); actionlint's per-`run:` shellcheck stops at a workflow file, so
+      # run the identical set against each architecture's pushed digest;
+      # actionlint's per-`run:` shellcheck stops at a workflow file, so
       # lint.yml shellchecks the script whole.
       - name: Serve behind the bearer gate with a mounted policy
         run: scripts/container-smoke.sh serve

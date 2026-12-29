@@ -70,7 +70,7 @@ async fn main() -> anyhow::Result<()> {
     }
     // On both branches: the hook routes a panic into tracing instead of
     // letting std write the payload to fd 2, which over stdio is the
-    // peer's pipe (#270). After the subscriber rather than before it not
+    // peer's pipe. After the subscriber rather than before it not
     // because the order changes where a later panic goes — the dispatcher
     // is read at panic time — but so that a panic in the window above,
     // during CLI parsing or OTLP resolution, is still printed by std's
@@ -256,11 +256,11 @@ async fn main() -> anyhow::Result<()> {
                 // (handshake). After initialize it sits in `waiting`.
                 // Load-bearing order: `shutdown_signal` arms the handlers
                 // in the call, so the startup line below cannot be read by
-                // anything that then races an unhandled signal (#173).
+                // anything that then races an unhandled signal.
                 let shutdown = shutdown_signal();
                 tokio::pin!(shutdown);
                 // Bounded stdin, never rmcp's bare `stdio()`: 3.5 read a
-                // frame into an unbounded `Vec` (#234), 3.6+ drops one over
+                // frame into an unbounded `Vec`, 3.6+ drops one over
                 // its own 16 MiB. Built here for the same reason
                 // `http_server_config()` is built in the other arm — the
                 // cap comes from `server`'s own policy, and `serve` takes
@@ -269,13 +269,13 @@ async fn main() -> anyhow::Result<()> {
                 // rmcp maps every read error to `receive() -> None`, which
                 // the service reports as an ordinary close. Two flags tell
                 // the cases apart: the cap, and a failure that was not the
-                // cap (#285).
+                // cap.
                 let over_cap = stdin.over_cap();
                 let io_failed = stdin.io_failed();
                 // `server/discover` is answered by the transport, never by
                 // rmcp's lifecycle picker: rmcp commits the session to the
                 // handshake-free lifecycle on the first non-`initialize`
-                // frame, sticking a flag it offers no way to clear (#267).
+                // frame, sticking a flag it offers no way to clear.
                 // Built before `serve` consumes `server`.
                 let transport = DiscoverAnswering::framed(stdin, stdout, server.clone());
                 // An answered probe leaves rmcp waiting for the first
@@ -292,7 +292,7 @@ async fn main() -> anyhow::Result<()> {
                     result = server.serve(transport) => match result {
                         Ok(service) => service,
                         // A probe-only client is a peer hangup, not a
-                        // serving failure: exit 0 (#267). Not a
+                        // serving failure: exit 0. Not a
                         // refused frame or a failed read though — those
                         // close the same way and must stay a failure exit.
                         Err(rmcp::service::ServerInitializeError::ConnectionClosed(_))
@@ -321,7 +321,7 @@ async fn main() -> anyhow::Result<()> {
                         // A real stdin failure, not a hangup: rmcp still
                         // reports `ConnectionClosed` because it maps every
                         // read error to `None`. The reader recorded that
-                        // this was not EOF and not the cap (#285).
+                        // this was not EOF and not the cap.
                         Err(rmcp::service::ServerInitializeError::ConnectionClosed(_))
                             if io_failed.load(Ordering::Acquire) =>
                         {
@@ -331,7 +331,7 @@ async fn main() -> anyhow::Result<()> {
                             ));
                         }
                         // Never `e` itself, in either line: rmcp's error
-                        // carries the client's whole first frame (#261).
+                        // carries the client's whole first frame.
                         Err(e) => {
                             let what = serve_failure(&e);
                             tracing::error!("serving error: {what}");
@@ -409,7 +409,7 @@ async fn main() -> anyhow::Result<()> {
                 );
                 let addr = format!("{}:{}", cfg.host, cfg.port);
                 // Armed before the bind, so nothing that can reach the port
-                // can outrun the handlers; see `shutdown_signal` (#173).
+                // can outrun the handlers; see `shutdown_signal`.
                 let shutdown = shutdown_signal();
                 let tcp_listener = tokio::net::TcpListener::bind(&addr)
                     .await
@@ -423,7 +423,7 @@ async fn main() -> anyhow::Result<()> {
                 tracing::info!("Starting Bugzilla MCP server on {bound}");
                 // Connect-info makes the remote peer address available in the
                 // request extensions, where the audit session info reads it.
-                // The graceful wait is bounded (#435): the oneshot fires
+                // The graceful wait is bounded: the oneshot fires
                 // when the signal does, and the serve has
                 // GRACEFUL_SHUTDOWN_DEADLINE from there to drain its
                 // connections. Past that the serve future is dropped —
@@ -499,11 +499,11 @@ const OVER_CAP_CLOSE: &str = "stdio transport closed: an inbound frame exceeded 
 ///
 /// Same `ConnectionClosed` as EOF; the reader recorded that the last
 /// read failed, so the caller names a failed stream rather than an
-/// ended one (#285). Post-handshake the same error still exits 0 (#272).
+/// ended one. Post-handshake the same error still exits 0.
 const INPUT_STREAM_FAILED: &str = "the input stream failed before initialize";
 
 /// How long the HTTP graceful shutdown waits for in-flight connections
-/// after the signal, before the serve is abandoned (#435).
+/// after the signal, before the serve is abandoned.
 ///
 /// axum's graceful shutdown waits for every connection with a request
 /// in progress, and hyper's waits for an unfinished request head to
@@ -516,7 +516,7 @@ const INPUT_STREAM_FAILED: &str = "the input stream failed before initialize";
 const GRACEFUL_SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// A fixed, server-authored classification of a failed stdio handshake —
-/// the only thing either exit path may say about one (#261).
+/// the only thing either exit path may say about one.
 ///
 /// rmcp 3.10.0's `ServerInitializeError`
 /// (`service/server.rs:77-98`, `#[non_exhaustive]`) puts the client's
@@ -561,7 +561,7 @@ fn serve_failure(error: &rmcp::service::ServerInitializeError) -> &'static str {
         Failure::ExpectedInitializeRequest(Some(frame)) => match frame {
             // Unreachable: rmcp's pre-init loop answers or serves every
             // request (`service/server.rs:573-672`), and since 3.12.1
-            // (#1506) drops a pre-`initialize` notification instead of
+            // drops a pre-`initialize` notification instead of
             // refusing it — so only the two kinds below arrive here.
             Frame::Request(_) => "the first frame was a request other than initialize",
             Frame::Notification(_) => "the first frame was a notification, not initialize",
@@ -621,7 +621,7 @@ async fn flush_otel_and_exit(otel: Option<&Pipeline>) -> ! {
 /// — an `async fn` body runs nothing until polled, so a signal delivered in
 /// the gap between "serving" and that first poll still got the kernel's
 /// default action, which is a kill rather than the graceful exit this exists
-/// for (#173). Both callers therefore call this *before* they announce
+/// for. Both callers therefore call this *before* they announce
 /// readiness, which is what lets anything waiting on the startup line signal
 /// immediately. Arm no earlier than that needs: everything ahead of the call
 /// (policy load, preflight, OTLP probe) keeps the default disposition, so a

@@ -21,7 +21,7 @@
 //! the field formatter `main` gives the stderr layer, and the visitor
 //! `otel` builds the exported body with.
 //!
-//! Escaping is the other half (#266). tracing-subscriber 0.3's
+//! Escaping is the other half. tracing-subscriber 0.3's
 //! `DefaultVisitor` sanitizes `message` and `record_error` only, and a
 //! `%`-formatted value is a tracing-core `DisplayValue` recorded through
 //! `record_debug`, whose `Debug` hands straight to its `Display` — so it
@@ -119,7 +119,7 @@ pub const PARAM_VALUE_MAX_CHARS: usize = 1024;
 /// and `\u{..}` for the whole C1 range. Borrowing those two spellings
 /// keeps one field's escapes one family rather than two.
 ///
-/// Wider than `EscapeGuard`'s set, deliberately (#275). It passes LF,
+/// Wider than `EscapeGuard`'s set, deliberately. It passes LF,
 /// CR, TAB, the C0 bytes outside its five, and U+2028/U+2029 through
 /// raw even in `message` — defensible for text a program wrote, and
 /// not for text a client chose: a LINE is the unit an operator greps
@@ -169,7 +169,7 @@ impl<W: fmt::Write> fmt::Write for CappedWriter<'_, W> {
                 '\x00'..='\x1f' | '\x7f' => write!(self.inner, "\\x{:02x}", ch as u32)?,
                 // C1, the 8-bit forms of the same sequences, and the
                 // two mandatory line breaks Unicode puts outside both
-                // control ranges (#275).
+                // control ranges.
                 '\u{80}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => {
                     write!(self.inner, "\\u{{{:x}}}", ch as u32)?
                 }
@@ -521,7 +521,7 @@ mod tests {
     /// a reuse of its renderings rather than a guess at them.
     ///
     /// The probe stops at `EscapeGuard`'s set on purpose: where this
-    /// sink goes further (#275) the two differ by decision, and
+    /// sink goes further the two differ by decision, and
     /// [`the_characters_default_fields_leaves_raw_are_escaped_here`] is
     /// where that half is pinned.
     #[test]
@@ -556,8 +556,7 @@ mod tests {
     }
 
     /// Every character the sink escapes leaves it as the text
-    /// [`ESCAPES`] names, on the adapter and through the visitor alike
-    /// (#275).
+    /// [`ESCAPES`] names, on the adapter and through the visitor alike.
     ///
     /// Both ranges walked whole rather than spot-checked: the characters
     /// an attacker reaches for are not the ones a reviewer thinks of,
@@ -614,8 +613,7 @@ mod tests {
     /// The divergence from `EscapeGuard`, pinned on both sides: over
     /// the characters tracing-subscriber does NOT cover — LF, CR, TAB,
     /// the C0 bytes outside its five, and U+2028/U+2029 — it writes the
-    /// raw character into `message` where this sink writes an escape
-    /// (#275).
+    /// raw character into `message` where this sink writes an escape.
     ///
     /// Asserting only our half would let a future "make it match
     /// tracing-subscriber again" change delete the decision quietly; a

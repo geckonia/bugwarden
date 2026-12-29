@@ -4,7 +4,7 @@
 //! Included by `#[path]` from each user rather than declared in
 //! `common/mod.rs`: that module is compiled into every test binary that
 //! says `mod common;`, so a helper only some of them use would be
-//! `dead_code` in the rest, which `-D warnings` rejects (#167). `#[path]`
+//! `dead_code` in the rest, which `-D warnings` rejects. `#[path]`
 //! is also what lets the crate's own unit tests share this file, and that
 //! is why nothing here names the crate — `bugwarden::config::Cli` does not
 //! resolve inside `bugwarden`, so the type arrives as a parameter. The
@@ -20,7 +20,7 @@
 //! siblings are the sharp edge: bugwarden leaves them honored deliberately
 //! (DESIGN.md, TLS stack and outbound network behavior) and applies no
 //! loopback bypass, so an ambient proxy routes even a wiremock call on
-//! 127.0.0.1 and fails these harnesses loudly (#239). `common/scrub_env.rs`
+//! 127.0.0.1 and fails these harnesses loudly. `common/scrub_env.rs`
 //! closes that for a *spawned* child; in-process it stays an assumption,
 //! because the paragraph above rules out the only fix inside the binary
 //! (#247 tracks the outside ones).

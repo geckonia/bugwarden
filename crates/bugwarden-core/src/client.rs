@@ -392,7 +392,7 @@ impl BugzillaClient {
                 // failure_info, not the refusal type alone: a body
                 // that failed to read saw a final status, and the warn
                 // carries it rather than reading as a pre-header
-                // timeout (#488).
+                // timeout.
                 let info = failure_info(&e);
                 tracing::warn!(
                     path,
@@ -1300,7 +1300,7 @@ mod tests {
 
     /// Stands in for a real program's identity, naming neither this crate
     /// nor the binary that ships it; the point of the parameter is that
-    /// this crate never picks one (#55).
+    /// this crate never picks one.
     const UA: &str = "probe-agent/0.0.0";
 
     #[test]

@@ -319,7 +319,7 @@ async fn a_probe_only_client_hangs_up_cleanly() {
     // for a first COMMITTING frame when stdin ends, and calls that
     // `ConnectionClosed` rather than a clean close
     // (`service/server.rs:435, 571`). `main` reads it as the hangup it is
-    // — exit 0 (#267), as for every other peer that just
+    // — exit 0, as for every other peer that just
     // leaves — whether the probe was served or refused.
     for probe in [
         go_sdk_discover(1, "2026-07-28"),

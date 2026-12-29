@@ -542,7 +542,7 @@ async fn a_dead_collector_fails_the_sink_and_open_mode_accounts_with_gaps() {
     // The endpoint refuses by construction: a bind-then-drop
     // ephemeral port can be won by a stranger, and one answering
     // 2xx keeps the sink healthy — the outage this test is about
-    // never happens (#229).
+    // never happens.
     let mock = MockServer::start().await;
     mount_bugzilla(&mock).await;
     let served = exporting_server(&mock, Some(&refused::refused_base_url())).await;

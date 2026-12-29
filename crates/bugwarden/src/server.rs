@@ -59,9 +59,9 @@ use self::vetted::{
 /// per-request `_meta` and `server/discover` may agree to; it does not
 /// decide which request lifecycle the transport routes to — see
 /// [`lifecycle_of`]. Read here and, for the stdio discover answer rmcp no
-/// longer gives, in [`crate::stdio::DiscoverAnswering`] (#267).
+/// longer gives, in [`crate::stdio::DiscoverAnswering`].
 ///
-/// `2026-07-28` is served (#34). Its handshake-free
+/// `2026-07-28` is served. Its handshake-free
 /// requests carry the calling client in their own `_meta`, which
 /// [`client_of`] reads, so a record on that path names the caller or names
 /// nobody — never the SDK placeholder rmcp synthesises for a peer that
@@ -77,7 +77,7 @@ pub(crate) const SUPPORTED_PROTOCOL_VERSIONS: &[ProtocolVersion] = &[
 /// The revision offered when a client asks for one this build cannot
 /// serve over a session, and the one `get_info` advertises. Pinned rather
 /// than left to `ProtocolVersion::default()`, which moves with the SDK:
-/// since rmcp 3.5 (#1105) that default is `2026-07-28`, a revision with
+/// since rmcp 3.5 that default is `2026-07-28`, a revision with
 /// no handshake, so inheriting it would make this handler's own
 /// `initialize` answer one no session can speak. The SDK names the same
 /// value `LATEST_WITH_INITIALIZE`; it is pinned here, not referenced, so
@@ -108,7 +108,7 @@ fn server_identity() -> Implementation {
 /// The `User-Agent` every request to Bugzilla carries.
 ///
 /// The same identity the handshake sends, in the other direction: with a
-/// server-held key (#27) and no per-caller identity yet (#32), one Bugzilla
+/// server-held key and no per-caller identity yet, one Bugzilla
 /// account carries a whole fleet's traffic, and without this header that
 /// traffic is anonymous — the operator on the other end has no name to
 /// allowlist or complain about — nothing distinguishes it from a person
@@ -231,8 +231,8 @@ fn note_refused(ctx: &RequestContext<RoleServer>) {
 /// context — can note a failure the same way.
 fn note_code(cell: Option<&AuditCell>, e: &anyhow::Error) {
     // Through failure_info, not the refusal type alone: the server-info
-    // aggregate carries its chosen leg's code there (#493), as a body
-    // that failed to read carries its seen status (#488).
+    // aggregate carries its chosen leg's code there, as a body
+    // that failed to read carries its seen status.
     if let Some(cell) = cell {
         cell.note_bugzilla_code(failure_info(e).bugzilla_code);
     }
@@ -318,7 +318,7 @@ const CODED_READ_TOOLS: &[&str] = &[
 /// occurrence does not depend on what was asked for (429, timeout,
 /// connect — the classes a GET is retried on, #474) and `code: refused`
 /// otherwise. The client may retry only the former; neither form
-/// carries Bugzilla's text or any bug content (#493).
+/// carries Bugzilla's text or any bug content.
 fn read_failure_text(tool: &str, e: &anyhow::Error) -> String {
     let code = if failure_info(e).class.is_transient() {
         "transient"
@@ -492,7 +492,7 @@ const UPSTREAM_HINTS: &[UpstreamHint] = &[
 ];
 
 /// The hints `create_bug` may append to its refusal, keyed on Bugzilla's
-/// code. Consulted only when nothing is left to hide (#475): see
+/// code. Consulted only when nothing is left to hide: see
 /// [`create_hint`].
 const CREATE_HINTS: &[(&[i64], &str)] = &[
     (&[50], "A field Bugzilla requires is empty."),
@@ -622,7 +622,7 @@ fn payload_reach(payload: &serde_json::Map<String, Value>) -> UpstreamReach {
 /// ([`read_failure_text`]), the same for every status and Bugzilla code
 /// within a failure class. The status and code come from
 /// `failure_info`, so a body that failed to read carries the final
-/// status it saw rather than reading as a pre-header timeout (#488);
+/// status it saw rather than reading as a pre-header timeout;
 /// a failure that saw no final status carries neither.
 fn read_refusal(tool: &'static str, e: &anyhow::Error, cell: Option<&AuditCell>) -> CallToolResult {
     let info = bugwarden_core::client::failure_info(e);
@@ -644,7 +644,7 @@ fn read_refusal(tool: &'static str, e: &anyhow::Error, cell: Option<&AuditCell>)
 /// message, which can echo the content the tool-entry trace keeps out of
 /// the log. The status and code come from `failure_info`, so a body
 /// that failed to read carries the final status it saw rather than
-/// reading as a pre-header timeout (#488); a failure that saw no final
+/// reading as a pre-header timeout; a failure that saw no final
 /// status carries neither.
 fn upstream_refusal(
     tool: &'static str,
@@ -751,8 +751,8 @@ const OVERLONG_KEYS: &str = "_overlong_keys";
 const RESERVED_LEN: &str = "_len";
 
 /// An allowlisted value with every string [`capped`], at ANY depth: the
-/// client picks the JSON shape, so the bound must not depend on it (#211).
-/// Keys are bounded by [`recorded_object`] on the way in (#220).
+/// client picks the JSON shape, so the bound must not depend on it.
+/// Keys are bounded by [`recorded_object`] on the way in.
 fn truncated(value: &Value) -> Value {
     match value {
         Value::String(s) => Value::String(capped(s)),
@@ -773,7 +773,7 @@ fn truncated(value: &Value) -> Value {
 /// fields take [`Capped`], every site that records a client string takes
 /// this.
 ///
-/// The tool name is capped in the RECORD only (#243): a call the router
+/// The tool name is capped in the RECORD only: a call the router
 /// will not serve is recorded like any other, so the name is client text
 /// of any length, while routing, the fail-mode gate and [`WRITE_TOOLS`]
 /// keep matching the raw one. No served name is near the cap, so no
@@ -781,7 +781,7 @@ fn truncated(value: &Value) -> Value {
 /// "an unknown name of at least 1024 chars" is the whole of what such a
 /// record has to say.
 ///
-/// The request id is capped in the record only (#248): JSON-RPC pairs
+/// The request id is capped in the record only: JSON-RPC pairs
 /// the reply to its request by it, and the reply is rmcp's — written off
 /// the id it parsed, which no code of ours touches.
 fn capped(value: &str) -> String {
@@ -796,12 +796,12 @@ fn capped(value: &str) -> String {
 ///
 /// The tracing path reaches the same operator and the same collector as
 /// the audit record, so a client string left raw there undoes the bar
-/// `call_tool`'s record enforces on the same call (#240). It cuts
+/// `call_tool`'s record enforces on the same call. It cuts
 /// SILENTLY, no marker, exactly as the record's own cut does. [`capped`]
-/// delegates here, so there is one cut to remember (#191); the unit
+/// delegates here, so there is one cut to remember; the unit
 /// tests pin both at the boundary.
 ///
-/// `?`, never `%`, at every site (#278). A `%` field is written bare, so
+/// `?`, never `%`, at every site. A `%` field is written bare, so
 /// a value of `evil status=HACKED` put a second `status` on the line and
 /// nothing marked where the client's text stopped. This type's `Debug`
 /// quotes the value and escapes `"` and `\` inside it, so a reader that
@@ -864,7 +864,7 @@ impl<'a> Capped<'a> {
     }
 }
 
-/// The only formatting this type has, and every site's (#278): `str`'s
+/// The only formatting this type has, and every site's: `str`'s
 /// own `Debug` rendering, stopped at [`CAPPED_DEBUG_MAX_CHARS`] rendered
 /// characters so the closing quote always fits. Under an `Option` it
 /// still reads `Some("…")` / `None`, the shape a bare `?p.resolution`
@@ -882,7 +882,7 @@ impl std::fmt::Debug for Capped<'_> {
 /// A key longer than [`PARAM_VALUE_MAX_CHARS`] never becomes one. Copied
 /// verbatim it is an unbounded client-chosen free-text channel into the
 /// operator's append-only file and its OTLP export — exactly what the
-/// allowlist denies values (#220). It moves instead into the reserved
+/// allowlist denies values. It moves instead into the reserved
 /// [`OVERLONG_KEYS`] array as
 /// `{"prefix": capped(key), "key_chars": N, "value": <recorded>}`. Array
 /// elements cannot collide, so two keys sharing a 1024-char prefix stay
@@ -893,7 +893,7 @@ impl std::fmt::Debug for Capped<'_> {
 /// depth, carrying its own true (short) `key_chars`, so neither name is
 /// ever client-written (#241: a withheld-content marker must not be
 /// forgeable by content). Both call sites — top level and nested — go
-/// through here so the rule cannot drift between them (#191).
+/// through here so the rule cannot drift between them.
 fn recorded_object<'a, M: FromIterator<(String, Value)>>(
     fields: impl IntoIterator<Item = (&'a String, &'a Value)>,
     record: impl Fn(&str, &Value) -> Value,
@@ -1008,7 +1008,7 @@ const MAX_REQUEST_BODY_CEILING: usize = 64 * 1024 * 1024;
 ///
 /// Reached through `BugWarden::request_body_cap`, which is what both
 /// transports call: this is one number with two enforcement points, not a
-/// per-transport limit (#234).
+/// per-transport limit.
 ///
 /// Sized so that every upload the guard would allow fits through the
 /// transport: `add_attachment` takes its payload base64-encoded, which
@@ -1093,7 +1093,7 @@ enum Lifecycle {
 /// `io.modelcontextprotocol/protocolVersion` and `…/clientCapabilities`.
 /// That second shape is why the refusal arm still exists after adoption: a
 /// pre-2026 revision sent with both keys still reaches the handler with no
-/// `initialize` behind it (#204), and rmcp synthesises its peer with the
+/// `initialize` behind it, and rmcp synthesises its peer with the
 /// SDK's own build identity as `client_info` — a client the server never
 /// spoke to. The arm is broader than the routing on purpose: a sub-2026
 /// declaration lacking `clientCapabilities` takes the session path, so it
@@ -3635,7 +3635,7 @@ impl BugWarden {
     ///   this transport to buffer without bound). Derived, not inherited:
     ///   an SDK bump still must not move an operator-visible limit. This is
     ///   the http half of one request cap; `stdio_transport` enforces the
-    ///   same number on a stdio frame (#234).
+    ///   same number on a stdio frame.
     ///
     /// A body over that cap is refused by rmcp's tower layer with a bare
     /// `413`, which reaches neither `call_tool` nor the guard — so it
@@ -3691,7 +3691,7 @@ impl BugWarden {
     /// The single read of `global.max_attachment_bytes` for both
     /// transports: [`Self::http_server_config`] hands it to rmcp's tower
     /// layer and [`Self::stdio_transport`] to [`BoundedLines`], so the two
-    /// cannot size their buffers from different numbers (#234).
+    /// cannot size their buffers from different numbers.
     fn request_body_cap(&self) -> usize {
         max_request_body_bytes(self.guard.policy.global.max_attachment_bytes)
     }
@@ -3700,7 +3700,7 @@ impl BugWarden {
     /// `stdio()`.
     ///
     /// Stdin is wrapped in [`BoundedLines`] at `request_body_cap`: rmcp
-    /// 3.5 read a frame into an unbounded `Vec` (#234), and rmcp 3.6+
+    /// 3.5 read a frame into an unbounded `Vec`, and rmcp 3.6+
     /// bounds one at its own fixed 16 MiB and skips it, which
     /// `DiscoverAnswering::framed` switches off — so without this the
     /// transport either buffers whatever a peer writes before a newline or
@@ -3965,7 +3965,7 @@ impl BugWarden {
             // ties it to a tool and to a request that WAS answered. WARN,
             // not ERROR: a client can trigger a handler panic on demand,
             // and the ERROR an operator is paged on is the hook's line for
-            // the process's FIRST panic (#270).
+            // the process's FIRST panic.
             Err(_payload) => {
                 tracing::warn!(
                     tool = ?Capped(&tool),
@@ -4122,7 +4122,7 @@ impl BugWarden {
             .collect();
         // The first `MAX_ASSESS_IDS` distinct ids: exactly the set served,
         // or the head of a call refused whole (`too_many_ids`); the count
-        // is the raw array's, which is client-sized (#240).
+        // is the raw array's, which is client-sized.
         tracing::info!(
             bug_ids_len = p.bug_ids.len(),
             bug_ids = ?logged_ids(&ids),
@@ -4935,8 +4935,7 @@ impl BugWarden {
     ) -> Result<CallToolResult, McpError> {
         // Four client-sized arrays sharing one `MAX_ASSESS_IDS` budget,
         // and `too_many_ids` refuses only further down: a count plus a head
-        // no longer than that budget keeps the line bounded by its fields
-        // (#258).
+        // no longer than that budget keeps the line bounded by its fields.
         tracing::info!(
             bug_id = p.bug_id,
             blocks_add_len = p.blocks_add.as_ref().map_or(0, Vec::len),
@@ -5511,7 +5510,7 @@ impl ServerHandler for BugWarden {
             // this refusal is broader than rmcp's stateless routing (see
             // `lifecycle_of`), so a declaration that took the
             // session branch arrives with its real id stamped, while a
-            // stateless one had no session to stamp (#180).
+            // stateless one had no session to stamp.
             if let Some(audit) = self.audit.clone() {
                 let event = audit::AuditEventKind::ToolCall(Box::new(audit::ToolCallEvent {
                     client: audit::ClientInfo {
@@ -5547,7 +5546,7 @@ impl ServerHandler for BugWarden {
         let reachable = self.reaches(&request.name, &context);
 
         // Auditing off: what the macro-generated dispatch answers, plus the
-        // panic recovery `dispatch` adds to both paths alike (#253).
+        // panic recovery `dispatch` adds to both paths alike.
         let Some(audit) = self.audit.clone() else {
             if !reachable {
                 return Err(tool_not_found());
@@ -5556,12 +5555,12 @@ impl ServerHandler for BugWarden {
         };
         // Raw: the router, the fail-mode gate and `WRITE_TOOLS` must match
         // the name the client actually sent. Every record site below caps
-        // it instead (#243).
+        // it instead.
         let tool = request.name.to_string();
         let session = self.session_info(&context, &audit);
         let client = client_of(&context);
         // Record-only cap: rmcp answers off the id it parsed, so nothing
-        // here can shorten the reply's (#248).
+        // here can shorten the reply's.
         let request_id = Some(capped(&context.id.to_string()));
         // Allowlist BEFORE dispatch: the record needs the params after
         // the router has consumed the request, and allowlisting first
@@ -5680,7 +5679,7 @@ impl ServerHandler for BugWarden {
         let result = if reachable {
             // `with_upstream_stats` scopes the task local OUTSIDE the
             // catcher, so a handler that panics still had it — and the legs
-            // it managed to make are counted into the record below (#253).
+            // it managed to make are counted into the record below.
             let dispatch = self.dispatch(request, context);
             with_upstream_stats(Arc::clone(&stats), dispatch).await
         } else {
@@ -5770,7 +5769,7 @@ impl ServerHandler for BugWarden {
                 // unknown with or without auditing, and swapping the
                 // error for a tool-level refusal would CREATE a
                 // distinguisher that exists only during an audit outage.
-                // A recovered panic (#253) arrives here as one of those
+                // A recovered panic arrives here as one of those
                 // errors and stands for the same reasons: the handler
                 // produced no result, so there is nothing a refusal could
                 // withhold, and its text is fixed under every fail mode.
@@ -6356,7 +6355,7 @@ mod tests {
             "the advertised default is pinned here, not taken from the SDK's LATEST"
         );
         // The assertion above is non-vacuous only while the SDK's default
-        // differs from the pin — true since rmcp 3.5 (#1105) made it
+        // differs from the pin — true since rmcp 3.5 made it
         // `2026-07-28`, a revision with no handshake. Before that the two
         // were equal and dropping the pin passed every test.
         assert!(
@@ -7227,7 +7226,7 @@ mod tests {
     fn write_tools_agrees_with_every_tool_read_only_hint() {
         // Two descriptions of the same fact live in this file: `WRITE_TOOLS`,
         // which read-only mode removes from the router (I13) and which the
-        // bearer read scope hides from one caller (#32), and each tool's own
+        // bearer read scope hides from one caller, and each tool's own
         // `read_only_hint` annotation, which is what an MCP client is told.
         // They must agree tool for tool, or a tool added to one and forgotten
         // in the other would be advertised read-only while the read scope
@@ -8483,7 +8482,7 @@ mod tests {
         note_code(Some(&cell), &anyhow::anyhow!("shape"));
         assert_eq!(cell.take_bugzilla_code(), None);
         // The server-info aggregate is not a BugzillaError: its chosen
-        // leg's code must still reach the record (#493).
+        // leg's code must still reach the record.
         let aggregate = rt.block_on(async {
             let mock = MockServer::start().await;
             for endpoint in [
@@ -8795,7 +8794,7 @@ mod tests {
         // Bugzilla refusal, so a warn built from the refusal type alone
         // would log no status and read like a pre-header timeout. Both
         // refusal splits must carry the seen status, with no response
-        // text on the warn line (#488).
+        // text on the warn line.
         const MARKER: &str = "STALLBODYMARKER";
         let server = stall_server(1, format!("{{\"version\": \"{MARKER}\""));
         let addr = server.addr;
@@ -8954,7 +8953,7 @@ mod tests {
         );
         // Debug keeps the shape a `?p.resolution` field printed uncapped.
         assert_eq!(format!("{:?}", Some(Capped("FIXED"))), "Some(\"FIXED\")");
-        // And it is the ONLY rendering a site can reach (#278): quoted,
+        // And it is the ONLY rendering a site can reach: quoted,
         // with the two characters that could hide the closing quote
         // escaped, so a value cannot forge a later field on its line.
         assert_eq!(
@@ -9165,7 +9164,7 @@ mod tests {
         let params = allowlisted(Some(&obj));
 
         // Allowlisted: the client's key is routed, exactly as a client key
-        // spelled `_overlong_keys` already was (#220).
+        // spelled `_overlong_keys` already was.
         assert!(
             params["groups"].get(RESERVED_LEN).is_none(),
             "a verbatim {RESERVED_LEN} would be indistinguishable from the reduction"
@@ -10354,13 +10353,13 @@ mod tests {
     /// follow-up call (`mcp_server_info`) contacts nothing either. Keeping
     /// wiremock out makes these tests about the dispatch boundary alone.
     ///
-    /// Bare by the rule in `tests/common/refused.rs` (#280): pointed at
+    /// Bare by the rule in `tests/common/refused.rs`: pointed at
     /// an address that black-holes connections these rows still pass in
     /// milliseconds, so no client here ever connects and there is no
     /// wait for the probe to buy out. A row that does route a call
     /// upstream takes `crate::refused::refused_base_url` instead.
     ///
-    /// Unprobed on purpose (#287): that is a call-site contract with no
+    /// Unprobed on purpose: that is a call-site contract with no
     /// mechanical guard. Revisit if this cluster grows.
     const NO_BUGZILLA: &str = "http://127.0.0.1:1";
 
@@ -10484,7 +10483,7 @@ mod tests {
         // real stderr and is invisible to this capture, and these
         // assertions say nothing about it. What the shipped binary reports
         // instead is `panic_hook`'s line, pinned by `tests/panic_hook.rs`
-        // in a child process of its own (#270).
+        // in a child process of its own.
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -11683,7 +11682,7 @@ mod tests {
         // `initialize` lands in this handler through `serve_inner`, so
         // whatever it stores is final. Storing the request verbatim let a
         // client set its own session's `protocol_version()` — which the
-        // response shaping and per-request identity (#34) all
+        // response shaping and per-request identity all
         // read — to a revision this build refuses, or to a string no
         // revision has ever had. The invariant is not that a second
         // `initialize` cannot move the session (a handshake-era one does):
@@ -11721,7 +11720,7 @@ mod tests {
         // "9999-01-01" is not a typo: `ProtocolVersion` deserializes an
         // unknown string through, and every version comparison in rmcp is
         // lexical, so a fabricated future date outranks every real
-        // revision. 2026-07-28 is served, but not over initialize (#1228).
+        // revision. 2026-07-28 is served, but not over initialize.
         let asked: ProtocolVersion =
             serde_json::from_value(json!("9999-01-01")).expect("a wire revision parses");
         let second =
@@ -11755,7 +11754,7 @@ mod tests {
         // revision legitimately moves the session — that is what
         // `set_peer_info` is for — and the failure to catch here is the
         // mirror of the one fixed: stored disagreeing with answered.
-        // 2026-07-28 is served, but not over initialize (#1228): answered
+        // 2026-07-28 is served, but not over initialize: answered
         // and stored as the handshake default.
         let rows = [
             (ProtocolVersion::V_2024_11_05, ProtocolVersion::V_2024_11_05),

@@ -506,7 +506,7 @@ async fn a_read_scope_write_call_is_refused_as_unrouted_and_reaches_no_bugzilla(
     );
 }
 
-// ---------- the handshake-free lifecycle behind the gate (#34) ----------
+// ---------- the handshake-free lifecycle behind the gate ----------
 
 /// The revision whose requests carry their own context instead of
 /// negotiating one.

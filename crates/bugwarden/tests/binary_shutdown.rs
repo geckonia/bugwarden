@@ -10,13 +10,13 @@
 //! handler fail this file.
 //!
 //! The same spawned binary also pins how a stdio frame over the request
-//! cap ends (#234). Both halves need a real process: the refusal is a
+//! cap ends. Both halves need a real process: the refusal is a
 //! transport-level read error, and rmcp reports it to the service as an
 //! ordinary close, so after the handshake only the exit code tells a
 //! refused frame from a peer hangup.
 //!
-//! It also pins what the two lines a failed stdio handshake writes may say
-//! (#261). rmcp's `ServerInitializeError` carries the client's whole first
+//! It also pins what the two lines a failed stdio handshake writes may say.
+//! rmcp's `ServerInitializeError` carries the client's whole first
 //! frame in its Debug *and* its Display, so logging the error, or letting
 //! it reach `main`'s `anyhow::Result` where Rust prints `Error: {:?}` of
 //! it, put a client-sized string on stderr twice. `main` classifies it to
@@ -30,11 +30,11 @@
 //! - stdio wrapping only `serve` and not `waiting()`;
 //! - HTTP SIGTERM returning without `ct.cancel()`, leaving an open MCP
 //!   session to outlive the shutdown;
-//! - HTTP graceful shutdown without the deadline (#435), which lets a
+//! - HTTP graceful shutdown without the deadline, which lets a
 //!   half-sent request hold the process past the signal until the peer
 //!   closes it;
 //! - the deadline arm skipping the OTLP flush, which loses the deadline
-//!   warn the collector must receive (#435);
+//!   warn the collector must receive;
 //! - stdio served on a bare `stdio()` instead of the bounded reader, which
 //!   buffers the whole frame and never exits;
 //! - stdio dropping the over-cap flag `main` checks after `waiting()`,
@@ -42,7 +42,7 @@
 //! - the over-cap frame refused BEFORE the handshake described as a peer
 //!   hangup, or in any wording but the one the post-handshake refusal uses;
 //! - the reader's refusal line raised back to ERROR, dropped to a level the
-//!   default filter hides, or deleted altogether (#272);
+//!   default filter hides, or deleted altogether;
 //! - either `serving error` arm demoted below ERROR, which is what says the
 //!   process ended;
 //! - rmcp's echo of the reader's error removed or moved off
@@ -51,14 +51,14 @@
 //! - either handshake-failure line formatting rmcp's error instead of the
 //!   classification, or the classification naming the wrong frame kind;
 //! - a pre-handshake stdin I/O error described as a hangup ("the stream
-//!   ended") rather than a failed input stream (#285);
+//!   ended") rather than a failed input stream;
 //! - any `serve_failure` arm deleted so its failure falls to the wildcard,
 //!   or any two of its literals exchanged — except the two row-less
 //!   kinds, whose swap no row can see. Three arms and the
 //!   `Frame::Request` and `Frame::Notification` literals have no row, and
 //!   cannot: rmcp 3.10.0 answers or serves every pre-`initialize` request
 //!   itself, rmcp 3.12.1 drops a pre-`initialize` notification instead of
-//!   refusing it (#1506),
+//!   refusing it,
 //!   `ExpectedInitializeRequest(None)` is constructed nowhere in it,
 //!   `UnexpectedInitializeResponse` cannot happen while rmcp
 //!   maps this handler's own `InitializeResult` into the result it then
@@ -68,7 +68,7 @@
 //!   the rows that separate them are the exchanged-literal ones — which
 //!   is why the four texts differ in more than one word each.
 //!
-//! Both readiness races in this file (#173) are barriers that
+//! Both readiness races in this file are barriers that
 //! must prove what they claim, and both are answered in `main`:
 //! the port is the kernel's choice, read back from the child's own startup
 //! line, so no stranger holding a guessed port can answer for the child;
@@ -149,7 +149,7 @@ const OVER_CAP_LINE: &str =
 
 /// rmcp's target for that echo.
 ///
-/// Named because the level rule (#272) leaves it the only ERROR a refusal
+/// Named because the level rule leaves it the only ERROR a refusal
 /// writes after the handshake, and DESIGN.md documents the per-target
 /// `RUST_LOG` directive that removes it. Asserting the target keeps that
 /// documentation measured: were rmcp to move the line, the directive named
@@ -171,7 +171,7 @@ const OVER_CAP_EXIT_LINE: &str =
 ///
 /// `main` writes the first; the runtime writes the second from the
 /// `anyhow::Error` `main` returned. Both must be followed by a
-/// classification `main` authored and nothing else (#261).
+/// classification `main` authored and nothing else.
 const SERVING_ERROR_PREFIX: &str = "serving error: ";
 const EXIT_LINE_PREFIX: &str = "Error: stdio serving failed: ";
 
@@ -273,7 +273,7 @@ impl Server {
 
     /// [`Self::spawn_with_io`] with extra environment variables set on
     /// the child after the ambient scrub — for the row that needs an
-    /// OTLP endpoint the scrub would otherwise remove (#435).
+    /// OTLP endpoint the scrub would otherwise remove.
     fn spawn_with_io_env(
         args: &[&str],
         stdin: Stdio,
@@ -367,11 +367,11 @@ impl Server {
     /// error shapes for it — `ConnectionClosed` out of `serve`, an
     /// ordinary `Ok` close out of `waiting()` — so nothing but this
     /// assertion keeps them from drifting into two descriptions of one
-    /// refusal (#261). `pre_handshake` says the refusal came out of
+    /// refusal. `pre_handshake` says the refusal came out of
     /// `serve`, which additionally writes the classified `serving error`
     /// line; the post-handshake arm writes only the exit line.
     ///
-    /// The levels are asserted here too (#272), so one refused
+    /// The levels are asserted here too, so one refused
     /// frame stays at the ERROR count below on either side of
     /// the handshake.
     /// The reader's line is a WARN — the cap doing what it exists for, and
@@ -493,7 +493,7 @@ impl Server {
     }
 
     /// The process exits `1`, and both lines a failed handshake writes
-    /// carry `classification` and nothing the client chose (#261).
+    /// carry `classification` and nothing the client chose.
     ///
     /// `forbidden` is checked against the WHOLE log, not just those two
     /// lines: the frame reached rmcp's own tracing too, so a leak that
@@ -553,8 +553,8 @@ impl Server {
                  nothing else: {line}"
             );
             // Only the tracing line has a level; the exit line is the
-            // runtime's. ERROR because it reports that the PROCESS ended
-            // (#272) — the half of the level rule the refusal rows read
+            // runtime's. ERROR because it reports that the PROCESS ended —
+            // the half of the level rule the refusal rows read
             // from the other side.
             if prefix == SERVING_ERROR_PREFIX {
                 assert_eq!(
@@ -761,7 +761,7 @@ async fn initialize_and_drain(server: &mut Server) -> tokio::task::JoinHandle<()
 
 /// Answer a `server/discover` probe over the child's pipes, then keep
 /// draining its stdout, as [`initialize_and_drain`] does. The probe is
-/// answered by the transport wrapper and commits no lifecycle (#267), so
+/// answered by the transport wrapper and commits no lifecycle, so
 /// rmcp is still waiting for a first committing frame afterwards.
 async fn probe_and_drain(server: &mut Server) -> tokio::task::JoinHandle<()> {
     let stdin = server.stdin.as_mut().expect("stdin is piped");
@@ -801,7 +801,7 @@ async fn write_an_over_cap_frame(server: &mut Server) {
 ///
 /// `--port 0` leaves the choice to the kernel, which assigns the port to
 /// the process that then keeps it: unlike bind-then-drop there is no window
-/// for anything else on the host to take it (#173), the pattern
+/// for anything else on the host to take it, the pattern
 /// `tests/common/mod.rs` documents as known-bad. The address comes back
 /// from the child's own startup line, which is also a stronger readiness
 /// barrier than a connect probe — a stranger holding a guessed port would
@@ -823,7 +823,7 @@ async fn spawn_http() -> (Server, SocketAddr) {
 }
 
 /// [`spawn_http`] with an OTLP collector attached and the audit sink
-/// OTLP-only, for the row that proves the shutdown flush ran (#435).
+/// OTLP-only, for the row that proves the shutdown flush ran.
 /// Returns the server, its address, and the collector the flush must
 /// reach.
 async fn spawn_http_with_collector() -> (Server, SocketAddr, MockServer) {
@@ -1040,7 +1040,7 @@ async fn stdio_sigterm_during_the_handshake_wait_exits_zero() {
 async fn stdio_an_over_cap_frame_before_the_handshake_exits_one() {
     // Served on a bare `stdio()` this never returns: 5 MiB is under rmcp's
     // own 16 MiB line bound, so it buffers the whole frame and waits for
-    // the delimiter; `wait` times out instead of the process exiting (#234).
+    // the delimiter; `wait` times out instead of the process exiting.
     let mut server = spawn_stdio();
     server.wait_for_stderr(STDIO_READY).await;
     write_an_over_cap_frame(&mut server).await;
@@ -1166,7 +1166,7 @@ async fn stdio_a_pre_initialize_tool_call_never_logs_the_frame() {
 
 #[tokio::test]
 async fn stdio_a_pre_initialize_notification_is_dropped_and_initialize_completes() {
-    // rmcp 3.12.1 (#1506) drops a client notification received before the
+    // rmcp 3.12.1 drops a client notification received before the
     // first request and keeps waiting for the committing request, instead
     // of ending the session with `ExpectedInitializeRequest` — so a
     // pre-`initialize` notification is not a handshake failure this
@@ -1244,7 +1244,7 @@ async fn stdio_a_hangup_before_initialize_is_classified_not_echoed() {
         .await;
 }
 
-/// A genuine stdin I/O error before initialize, not a hangup (#285).
+/// A genuine stdin I/O error before initialize, not a hangup.
 ///
 /// Closing a pipe is EOF. Closing the last pty master makes a slave
 /// read fail `EIO`, which rmcp still maps to `ConnectionClosed`. Linux
@@ -1830,7 +1830,7 @@ async fn stdio_a_frame_over_rmcps_line_bound_is_served_when_the_policy_admits_it
 
 #[tokio::test]
 async fn stdio_a_pre_initialize_float_id_request_is_refused_in_band_and_the_session_survives() {
-    // rmcp 3.6 (#1283) classifies a frame by its fields before reading the
+    // rmcp 3.6 classifies a frame by its fields before reading the
     // id, so a request whose id is `1.5` is refused -32600 with no id and
     // the process keeps waiting for `initialize`; 3.5 read it as a
     // notification and ended the process with no reply (#261's path).
@@ -1866,7 +1866,7 @@ async fn stdio_a_pre_initialize_float_id_request_is_refused_in_band_and_the_sess
 
 #[tokio::test]
 async fn stdio_an_in_session_frame_with_method_and_result_is_refused_not_served() {
-    // rmcp 3.6 (#1283): a frame carrying `method` beside `result` is no
+    // rmcp 3.6: a frame carrying `method` beside `result` is no
     // JSON-RPC shape at all, so it is refused -32600 in-band with no id,
     // where 3.5 took it for the request its `method` named and served it.
     let mut server = spawn_stdio();

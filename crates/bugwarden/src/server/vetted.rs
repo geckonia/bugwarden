@@ -624,7 +624,7 @@ impl BugWarden {
         // one. A dropped private comment is already counted id-less
         // below; naming its marker id too would put one comment in
         // both tallies, which the record ships as two disjoint
-        // fields for a reader to add (#68).
+        // fields for a reader to add.
         let named = Guard::duplicate_marker_ids(&filtered);
         let disclosable = self
             .guard
@@ -776,7 +776,7 @@ impl BugWarden {
             Ok(window) => window,
             // Uniform within a failure class: a failing search never
             // says which bug or why (I2), only whether the failure is
-            // transient and worth a later retry (#493).
+            // transient and worth a later retry.
             Err(e) => {
                 note_code(scope.audit(), &e);
                 tracing::warn!(error = ?QuotedError(&e), "bugs_quicksearch: upstream search failed");

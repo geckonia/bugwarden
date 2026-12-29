@@ -24,7 +24,7 @@ jobs:
   mutants:
     # cargo-mutants over a rotating slice of the guard policy engine and
     # the binary's startup wiring, weekly and NON-GATING. It does not replace the
-    # hand-run discipline (#203), it catches lapses in it.
+    # hand-run discipline, it catches lapses in it.
     #
     # NEVER a required status check; do not add it to branch protection. A run
     # is hours and its timeouts need a human who knows what the suite is meant
@@ -43,7 +43,7 @@ jobs:
     # of build and test per mutant on a contributor's PR, for a verdict only a
     # curator can read. quicksearch_window's panicking mutants fail
     # in seconds: a tool handler that panics is answered with an
-    # internal error (#253), so those tests do not hang the
+    # internal error, so those tests do not hang the
     # in-process client to the timeout floor. A hang confined to a
     # wiremock harness pays
     # ceil(failing tests / cores) x 30s; that floor is sized in
@@ -100,7 +100,7 @@ jobs:
         # selection) that only a spawned process executes, so nearly nothing
         # there is reached in process -- `serve_loop_failure` is the
         # exception and its own unit tests kill both of its mutants.
-        # main.rs's five survivors came out of a hand run (#269);
+        # main.rs's five survivors came out of a hand run;
         # this job saw none of them while its scope was guard.rs alone.
         # server.rs joined once the triage campaign had closed every one of
         # its survivors, audit.rs (155) once its own triage landed, and the

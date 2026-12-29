@@ -562,7 +562,7 @@ jobs:
             || { echo "::error::image binary is missing .dep-v0"; exit 1; }
 
       # ci.yml's assertions, same script, now on both architectures and against
-      # what ghcr.io will actually serve (#223) — the arm64 image was never
+      # what ghcr.io will actually serve — the arm64 image was never
       # executed anywhere before this. The digest is in ghcr.io before any of
       # them can run, which push-by-digest makes unavoidable; a failure fails
       # the leg, so container-manifest never runs and no :$VERSION or :latest

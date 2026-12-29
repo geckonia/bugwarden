@@ -1,5 +1,5 @@
 //! A reqwest client for the harnesses that POST to `/mcp` by hand, under
-//! the same deadline every other request in the suite carries (#254).
+//! the same deadline every other request in the suite carries.
 //!
 //! Included by `#[path]` from each user rather than declared in
 //! `common/mod.rs`: that module is compiled into every test binary that

@@ -397,7 +397,7 @@ async fn every_routed_tool_writes_exactly_one_record_per_call() {
         // because this is the one test that walks the whole router.
         let tc = last_tool_call(&events);
         // Byte-identical for every SERVED name, which is what keeps the
-        // record cap on that same string invisible here (#243).
+        // record cap on that same string invisible here.
         assert_eq!(tc.request.tool, tool.name);
         assert!(
             tc.request.id.as_deref().is_some_and(|id| !id.is_empty()),
@@ -775,7 +775,7 @@ async fn a_default_decided_call_records_the_literal_default_rule() {
 }
 
 /// `server::PARAM_VALUE_MAX_CHARS`, which is private. Mirrored rather
-/// than inferred so the end-to-end record pins the cap's VALUE (#191) and
+/// than inferred so the end-to-end record pins the cap's VALUE and
 /// not merely the fact that something shortened the name.
 const RECORDED_MAX_CHARS: usize = 1024;
 

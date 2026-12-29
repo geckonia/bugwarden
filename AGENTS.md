@@ -154,8 +154,8 @@ are never a justification for undoing them.
   handshake and any later one included — goes through `bounded`. So does
   a direct `ServerHandler::call_tool` or `list_tools` await in
   `server.rs`'s tests, with no client or transport in between:
-  `call_tool` reaches the same `dispatch`, and that is where the mutants
-  which used to hang the suite lived. A hand-built POST to `/mcp` takes
+  `call_tool` reaches the same `dispatch`, where a mutant can park the
+  suite. A hand-built POST to `/mcp` takes
   its client from `raw_client()` instead, because `send()` resolves at the
   response headers and only reqwest's own total timeout also covers the
   body. `bounded` and `CALL_DEADLINE` live in

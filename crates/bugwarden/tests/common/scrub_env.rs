@@ -1,6 +1,5 @@
 //! The ambient environment a spawned `bugwarden` must not inherit, and the
-//! walker that holds the list to the variables something can enumerate
-//! (#237).
+//! walker that holds the list to the variables something can enumerate.
 //!
 //! What the list is actually held to: clap's `env` fallbacks and
 //! [`bugwarden::otel::ENV_VARS`] are swept from the symbols themselves, the
@@ -64,8 +63,8 @@ pub const AMBIENT_VARS: &[&str] = &[
     // neither client opts out, and bugwarden leaves them honored
     // deliberately (DESIGN.md, TLS stack and outbound network behavior) for
     // an operator behind a corporate proxy — so an ambient one routes a
-    // spawned child's Bugzilla calls through it, with no loopback bypass
-    // (#239). Listed in the matcher's own order and case, uppercase first,
+    // spawned child's Bugzilla calls through it, with no loopback bypass.
+    // Listed in the matcher's own order and case, uppercase first,
     // which is also its precedence.
     "ALL_PROXY",
     "all_proxy",
