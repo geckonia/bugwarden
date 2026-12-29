@@ -252,9 +252,9 @@ jobs:
   # The macOS verdict carries the required status check for the
   # macOS leg: a checks failure fails it, a runner cancellation
   # warns and passes. On a draft pull request the macOS leg
-  # skips and the verdict reports under a draft-suffixed name,
-  # so a draft run never passes the required check;
-  # ready_for_review re-triggers both under the plain names.
+  # skips without the required check name being reported, and
+  # ready_for_review runs both again; the name override keeps
+  # the draft verdict distinct.
   rust-macos-verdict:
     name: ${{ github.event.pull_request.draft && 'rust-macos-verdict (draft)' || 'rust-macos-verdict' }}
     needs: rust-macos
