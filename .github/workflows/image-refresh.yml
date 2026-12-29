@@ -1,4 +1,6 @@
 # Daily base-image refresh for the latest release image.
+# Same concurrency group as release.yml: a refresh and a
+# release never publish the image at the same time.
 name: image-refresh
 on:
   schedule:
@@ -12,13 +14,28 @@ permissions:
   attestations: write
 
 concurrency:
-  group: image-refresh
+  group: image-publish
   cancel-in-progress: false
   queue: max
 
 jobs:
   refresh:
-    uses: geckonia/shared-ci-actions/.github/workflows/image-refresh.yml@ddce58a15900f8f3166a0cedf8c3e23e3cf53107 # v3.6.0
+    uses: geckonia/shared-ci-actions/.github/workflows/image-refresh.yml@8b3463d7232f5ed69c45991f30ad14081656698d # v3.6.0
     with:
       image: ghcr.io/geckonia/bugwarden
       version-build-arg: true
+      # The release image checks, on each architecture digest
+      # before the manifest publishes: auditable section plus
+      # the container smoke set release.yml runs.
+      check-command: |
+        export CTR=bugwarden-smoke
+        docker create --name bugwarden-audit "$IMAGE"
+        docker cp bugwarden-audit:/usr/local/bin/bugwarden /tmp/bugwarden
+        docker rm bugwarden-audit
+        grep -q '\.dep-v0' <<< "$(readelf -S /tmp/bugwarden)"
+        scripts/container-smoke.sh serve
+        scripts/container-smoke.sh uid
+        scripts/container-smoke.sh sigterm
+        scripts/container-smoke.sh policy
+        scripts/container-smoke.sh shell
+        scripts/container-smoke.sh ca
