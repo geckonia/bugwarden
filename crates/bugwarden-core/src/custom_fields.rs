@@ -205,7 +205,7 @@ impl FieldTypeCache {
                     // warn line carries status and code only; debug has the text.
                     // failure_info, not the refusal type alone: a body
                     // that failed to read saw a final status, and the
-                    // warn carries it (#488).
+                    // warn carries it.
                     let info = failure_info(&e);
                     tracing::warn!(
                         http_status = info.http_status,

@@ -66,7 +66,7 @@
 //! handed back included. The second: [`RequestInfo::tool`] is that
 //! account only while the name is one this server serves, since a call
 //! it will not serve is recorded too — an unknown name is the client's
-//! own text, capped for that reason (#243), and groups records by
+//! own text, capped for that reason, and groups records by
 //! nothing but itself.
 //!
 //! # What can never appear in a record
@@ -84,9 +84,9 @@
 //!
 //! Every client-chosen string a record does carry is bounded at the
 //! recording call site: allowlisted `params` values and over-cap key
-//! prefixes (#211, #220), the self-declared identity (#191),
+//! prefixes, the self-declared identity,
 //! [`RequestInfo::tool`] — client text whenever it names a tool this
-//! server does not serve (#243) — and [`RequestInfo::id`] (#248) are
+//! server does not serve — and [`RequestInfo::id`] are
 //! capped at 1024 characters; `trace` is parsed to fixed-width hex ids
 //! instead.
 //!
@@ -597,7 +597,7 @@ pub struct SessionInfo {
     /// Server-MINTED session identifier, present when the transport
     /// actually opened a session: over http the id rmcp minted, over
     /// stdio the process itself. Never a client-supplied value — the
-    /// `mcp-session-id` request header is not read (#180).
+    /// `mcp-session-id` request header is not read.
     ///
     /// What it GUARANTEES is grouping WITHIN ONE DEPLOYMENT'S STREAM:
     /// records sharing an id passed through one transport session. Where
@@ -801,7 +801,7 @@ pub struct RequestInfo {
     /// MCP tool name, capped at 1024 characters by the recording call
     /// site: a call the router will not serve is recorded before it is
     /// refused, so this is CLIENT-authored text whenever it is not one
-    /// of the served names (#243).
+    /// of the served names.
     pub tool: String,
     /// JSON-RPC request id, when the transport exposes one.
     ///
@@ -812,7 +812,7 @@ pub struct RequestInfo {
     /// A JSON-RPC string id is client text of any length, so the
     /// recording call site caps it at 1024 characters; the reply still
     /// echoes the full id, since the cap is on the record and never on
-    /// the wire (#248).
+    /// the wire.
     ///
     /// Records are per-ATTEMPT, not per intended call. A client that
     /// loses a response and re-issues the call does so under a new id,
@@ -827,7 +827,7 @@ pub struct RequestInfo {
     /// parameters whose values the client chose. Verbatim only where
     /// allowlisted: the `_len` and `_overlong_keys` reductions are
     /// server-written, both names reserved at every depth so a client
-    /// key spelling either is relocated, never passed through (#241).
+    /// key spelling either is relocated, never passed through.
     /// Bug content fetched from Bugzilla must never be placed here; a
     /// tool result is not a parameter.
     pub params: BTreeMap<String, serde_json::Value>,
@@ -1130,7 +1130,7 @@ impl AuditError {
 /// A second, LOAD-BEARING destination for records, beside (or instead of)
 /// the file.
 ///
-/// Export is a sink in its own right (#31), not a best-effort copy.
+/// Export is a sink in its own right, not a best-effort copy.
 /// Every configured sink is load-bearing: a record this one will not
 /// deliver puts the whole sink into failure ([`AuditSink::failing`])
 /// exactly as a failed file write does, and the operator's
@@ -1538,7 +1538,7 @@ impl AuditSink {
             // it, so what the exporter gets is byte-for-byte the record
             // line the file holds. Still under the state lock, so export
             // order equals `seq` order — accepting only queues.
-            // Load-bearing (#31): a record the exporter
+            // Load-bearing: a record the exporter
             // cannot even accept is a record that will not be delivered,
             // and saying so here is what puts the call in front of the
             // same fail-mode gate a failed file write does. The file, if

@@ -1,5 +1,5 @@
 //! What the process's panic hook puts on a real fd 2, and what it never
-//! puts there (#270).
+//! puts there.
 //!
 //! The claim under test is about a FILE DESCRIPTOR: over stdio, fd 2 is the
 //! pipe the MCP host handed the server, so "the payload does not reach the

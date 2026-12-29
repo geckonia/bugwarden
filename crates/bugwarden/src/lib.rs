@@ -22,9 +22,9 @@ pub mod tracing_fields;
 mod testlog;
 
 // The environment pin the integration tests share, so the crate's own unit
-// tests parse a `Cli` the same way (#214). `#[path]` rather than a module
+// tests parse a `Cli` the same way. `#[path]` rather than a module
 // of `tests/common/mod.rs`: that one compiles into every binary saying `mod
-// common;`, where a helper only some of them use is `dead_code` (#167).
+// common;`, where a helper only some of them use is `dead_code`.
 #[cfg(test)]
 #[path = "../tests/common/pinned_cli.rs"]
 mod pinned_cli;
@@ -32,14 +32,14 @@ mod pinned_cli;
 // The probed refused address, reached by `#[path]` for the same reason:
 // `use` cannot see an integration-test file. A unit test that DIALS an
 // unreachable upstream checks the address instead of assuming it, and
-// that file says where the probe belongs (#280).
+// that file says where the probe belongs.
 #[cfg(test)]
 #[path = "../tests/common/refused.rs"]
 mod refused;
 
 // The request deadline the crate's own unit tests share with the
 // integration harnesses, reached by `#[path]` because `use` cannot
-// see an integration-test file (#286).
+// see an integration-test file.
 #[cfg(test)]
 #[path = "../tests/common/deadline.rs"]
 mod deadline;

@@ -45,7 +45,7 @@ type Posted = Arc<Mutex<Vec<Vec<u8>>>>;
 const CAP: usize = 1024;
 
 /// The byte a terminal reads as the start of a control sequence, and the
-/// two that end a line for whatever reads the exported body next (#275).
+/// two that end a line for whatever reads the exported body next.
 const ESC: char = '\u{1b}';
 const LF: char = '\u{a}';
 const CR: char = '\u{d}';

@@ -17,7 +17,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 /// Deliberately distinctive so a leak into any error text is unmistakable (I12).
 const KEY: &str = "SUPERSECRETKEY123";
 
-/// Any identity will do here — the client requires one (#55) but these
+/// Any identity will do here — the client requires one but these
 /// suites assert nothing about it; `user_agent_wiremock.rs` owns that
 /// proof. Names neither crate, so a check for either finds nothing.
 const TEST_USER_AGENT: &str = "probe-agent/0.0.0";
@@ -341,7 +341,7 @@ async fn server_info_all_failed_error_carries_no_upstream_text() {
 #[tokio::test]
 async fn server_info_all_transient_failures_class_transient() {
     // Every leg throttled: the aggregate classes transient so the
-    // caller can answer code: transient (#493); one refused leg among
+    // caller can answer code: transient; one refused leg among
     // throttled ones classes refused.
     for (statuses, want) in [
         ([429, 429, 429, 429], FailureClass::RateLimited),

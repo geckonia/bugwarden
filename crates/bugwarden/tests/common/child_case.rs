@@ -4,7 +4,7 @@
 //! Included by `#[path]` from each user rather than declared in
 //! `common/mod.rs`: that module is compiled into every test binary that
 //! says `mod common;`, so a helper only some of them use would be
-//! `dead_code` in the rest, which `-D warnings` rejects (#167).
+//! `dead_code` in the rest, which `-D warnings` rejects.
 //! `tests/panic_hook.rs` re-executes itself the same way for fd 2; this
 //! is the environment-case form, shared by `tests/env_config.rs` and
 //! `tests/otel_env.rs` so the deadline and the exactly-one-test guard

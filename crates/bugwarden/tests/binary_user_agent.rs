@@ -83,7 +83,7 @@ async fn upstream_requests_of_a_real_run(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
     // A dead proxy, pinned in before the scrub takes it back out: without
-    // it, dropping a proxy name from `AMBIENT_VARS` breaks no test (#239).
+    // it, dropping a proxy name from `AMBIENT_VARS` breaks no test.
     for var in scrub_env::PROXY_PIN_VARS {
         cmd.env(var, DEAD_PROXY);
     }

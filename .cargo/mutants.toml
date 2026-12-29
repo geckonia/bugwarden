@@ -10,7 +10,7 @@
 # pinned by the integration suite in the `bugwarden` crate, which
 # cargo-mutants' default per-package test scoping never runs. Without this,
 # guard.rs reports 19 survivors; 7 are false (killed by the bugwarden crate's
-# suite), 12 are real (#244).
+# suite), 12 are real.
 test_workspace = true
 
 # A floor, because the auto-derived cap is measured against a different
@@ -34,7 +34,7 @@ test_workspace = true
 # lib binary's 22 failures take 31s and 158s, audit_wiremock's 36 take
 # 60s and 271s, tools_wiremock's 82 take 91s and 632s. Size the floor
 # from that 4-thread side of the largest harness: tools_wiremock has
-# 85 tests, ceil(85 / 4) x 30s = 660s, call it 720 (#283). A hang
+# 85 tests, ceil(85 / 4) x 30s = 660s, call it 720. A hang
 # confined to that harness reports TIMEOUT with the verdict
 # unknown under a lower floor; 720s clears the measured 632s
 # with margin.

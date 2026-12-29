@@ -11,7 +11,7 @@
 //! The library's `#[cfg(test)]` tree includes this file the same way
 //! (`lib.rs`): an integration-test file is out of reach for `use`, not
 //! for `#[path]`, so a unit test that DIALS an unreachable upstream
-//! checks the address instead of assuming it (#280).
+//! checks the address instead of assuming it.
 //!
 //! Where it belongs, one rule: take the probe wherever a test's client
 //! actually connects to the address, because that is where a box that

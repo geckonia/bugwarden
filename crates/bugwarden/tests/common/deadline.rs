@@ -1,5 +1,5 @@
 //! The deadline these harnesses hold every request to, and the helper that
-//! applies it to a future (#254). A hand-built POST has no single future
+//! applies it to a future. A hand-built POST has no single future
 //! to wrap and takes the same number from `common/raw_client.rs` instead.
 //!
 //! Included by `#[path]` from each user rather than declared in
@@ -11,7 +11,7 @@
 //!
 //! The library's `#[cfg(test)]` tree includes this file the same way
 //! as `pinned_cli` and `refused` (`lib.rs`), so the crate's own unit
-//! tests share one `CALL_DEADLINE` (#286).
+//! tests share one `CALL_DEADLINE`.
 
 use std::future::Future;
 use std::time::Duration;

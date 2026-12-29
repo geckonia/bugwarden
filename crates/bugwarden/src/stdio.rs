@@ -4,8 +4,8 @@
 //! rmcp 3.5's `AsyncRwTransport` read a newline-delimited frame with
 //! `read_until(b'\n', &mut self.line_buf)` into a `Vec<u8>` it never
 //! bounded, so a peer that wrote bytes and no `\n` grew that buffer until
-//! the allocator gave up (#234). HTTP has the derived POST cap and a
-//! `413`; stdio had nothing. rmcp 3.6 (#1049) added a bound of its own, a
+//! the allocator gave up. HTTP has the derived POST cap and a
+//! `413`; stdio had nothing. rmcp 3.6 added a bound of its own, a
 //! fixed 16 MiB that DISCARDS the frame and reads on;
 //! [`DiscoverAnswering::framed`] switches it off, because the cap here is
 //! the operator's and may exceed it, and because skipping is what the next
@@ -26,11 +26,11 @@
 //! peer hangup, so the trip is also published through [`BoundedLines::over_cap`]
 //! for `main` to turn into a non-zero exit. A failure that is not the cap
 //! is published through [`BoundedLines::io_failed`], so a descriptor error
-//! is not classified as a hangup (#285).
+//! is not classified as a hangup.
 //!
 //! [`DiscoverAnswering`] is the other half: rmcp reads the stdio lifecycle
 //! off the first frame, so a `server/discover` probe committed the session
-//! to the handshake-free lifecycle before it was answered (#267). Both are
+//! to the handshake-free lifecycle before it was answered. Both are
 //! transport-level because both are: the frame never reaches a handler.
 
 use std::future::Future;
@@ -78,7 +78,7 @@ pub struct BoundedLines<R> {
     over_cap: Arc<AtomicBool>,
     /// Set once a delegated read fails for a reason other than the cap.
     /// Distinct from `over_cap`: that is this reader's refusal, this is
-    /// the inner stream failing. `main` names the two separately (#285).
+    /// the inner stream failing. `main` names the two separately.
     io_failed: Arc<AtomicBool>,
 }
 
@@ -120,7 +120,7 @@ impl<R> BoundedLines<R> {
     /// rmcp turns every read error into `receive() -> None`, which before
     /// the handshake is `ConnectionClosed` — the same shape as EOF. Without
     /// this flag a failed descriptor and a hangup are the same sentence.
-    /// `main` reads it to say the input stream failed (#285).
+    /// `main` reads it to say the input stream failed.
     pub fn io_failed(&self) -> Arc<AtomicBool> {
         self.io_failed.clone()
     }
@@ -144,7 +144,7 @@ impl<R> BoundedLines<R> {
     /// a line saying the session is over, which names the refusal but not
     /// the number.
     ///
-    /// WARN and not ERROR (#272): the line IS the refusal, the cap doing
+    /// WARN and not ERROR: the line IS the refusal, the cap doing
     /// what it exists for, so no operator has anything to act on and a
     /// client repeats it as often as it can reconnect. ERROR stays with
     /// `main`'s statement that the process ended — which only the
@@ -211,7 +211,7 @@ type QueuedSend<E> = Pin<Box<dyn Future<Output = Result<(), E>> + Send>>;
 /// every other frame untouched.
 ///
 /// `server/discover` is a probe, and over stdio it must not
-/// CHOOSE the session lifecycle before anyone answers it (#267).
+/// CHOOSE the session lifecycle before anyone answers it.
 /// What commits is narrower: `serve_server_with_ct_inner` (rmcp 3.10.0
 /// `service/server.rs:551-735`) takes the first non-`ping`, non-`discover`
 /// frame with complete `_meta` at a served revision as a commitment to the
@@ -270,7 +270,7 @@ impl<T: Transport<RoleServer>> DiscoverAnswering<T> {
     /// A probe answered here leaves rmcp still waiting for its first
     /// committing frame, so a probe-only client's hangup surfaces as
     /// `ServerInitializeError::ConnectionClosed` rather than as the clean
-    /// close it is. `main` reads this to tell the two apart (#267).
+    /// close it is. `main` reads this to tell the two apart.
     pub fn answered(&self) -> Arc<AtomicBool> {
         self.probed.clone()
     }
@@ -642,7 +642,7 @@ mod tests {
 
 /// [`DiscoverAnswering`]: what the wrapper answers, what it lets past, and
 /// that the lifecycle rmcp ends up on is the one the client's FIRST
-/// committing request chose (#267).
+/// committing request chose.
 #[cfg(test)]
 mod discover {
     use std::sync::Arc;

@@ -81,7 +81,7 @@ smoke_serve() {
     -H 'Accept: application/json, text/event-stream' \
     -H 'Content-Type: application/json' \
     -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1"}}}' || true)"
-  # serverInfo names this crate and not the SDK (#53), so the
+  # serverInfo names this crate and not the SDK, so the
   # handshake identifies which process answered, not merely that one
   # did.
   if ! grep -qF '"serverInfo"' <<< "$body" || ! grep -qF '"name":"bugwarden"' <<< "$body"; then
@@ -191,7 +191,7 @@ smoke_ca() {
   # and what covers the bundle today is an accident: reqwest builds the
   # verifier in Client::build and errors on an empty root store, so a
   # scratch base happens to die at the serve step naming nothing about
-  # certificates, while a one-cert stub passes all five (#225).
+  # certificates, while a one-cert stub passes all five.
   # Count what SSL_CERT_FILE resolves to, not a factory copy
   # behind it: replacing a link in the chain with a one-root stub
   # leaves the factory bundle intact, starts fine, and still fails

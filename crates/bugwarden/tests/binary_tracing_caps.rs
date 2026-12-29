@@ -14,7 +14,7 @@
 //! The second half is not ours to spell at all: rmcp's own lines print
 //! the handshake, the notifications and the request ids of a client this
 //! process never gave a `Capped` to. Those are bounded at the SINK, by
-//! the field formatter `main` installs (#260), and sanitized there too
+//! the field formatter `main` installs, and sanitized there too
 //! (#266, #275) — and only a process can show it, because the formatter
 //! is part of the subscriber `main` builds and of nothing else.
 //!
@@ -32,25 +32,25 @@
 //!   probe is multi-byte;
 //! - `bug_info` or `update_bug_dependencies` logging an id array whole, or
 //!   a head without the count that says how long the array really was;
-//! - ESC or BEL reaching stderr unescaped (#266), probed on a `query`
+//! - ESC or BEL reaching stderr unescaped, probed on a `query`
 //!   of ours and on the two fields rmcp writes that no code here fronts,
 //!   its `%id` and its `?peer_info`;
-//! - CR or TAB reaching stderr unescaped (#275), probed on a `query` of
+//! - CR or TAB reaching stderr unescaped, probed on a `query` of
 //!   ours and on rmcp's `message` — the one field for which a child
 //!   process is the only instrument;
 //! - a client string reaching a line through a `%` field, where nothing
 //!   marks the end of its value and a ` status=HACKED` inside it becomes
-//!   a field of the line (#278):
+//!   a field of the line:
 //!   `a_client_field_cannot_forge_a_later_field_on_its_own_line` reads
 //!   the value with [`quoted_field`], which finds the boundary the
 //!   WRITER marked, and then reads the real `status` past it;
 //! - an upstream error reaching a line through a `%` field, the #278
-//!   residual: Bugzilla echoes the client's `version` into `error=`
-//!   (#288). `an_upstream_error_cannot_forge_a_later_field_on_its_own_line`
+//!   residual: Bugzilla echoes the client's `version` into `error=`.
+//!   `an_upstream_error_cannot_forge_a_later_field_on_its_own_line`
 //!   drives `create_bug` against a mock that returns the fixture
 //!   message with `status=HACKED` inside; a `%e` site fails here;
 //! - a quoted value whose closing quote the SINK cuts off, which a
-//!   reader then runs out of into the next client field (#278):
+//!   reader then runs out of into the next client field:
 //!   `a_cut_client_field_still_closes_its_own_quote` drives the two
 //!   narrowest shapes — 1023 plain characters, 128 U+2028 — and reads
 //!   the line's keys back with [`logfmt_keys`]. A `Capped::Debug` that
@@ -122,7 +122,7 @@ const LOG_TIMEOUT: Duration = Duration::from_secs(20);
 const CAP: usize = 1024;
 
 /// The rendered characters a client string of OURS carries between the
-/// quotes `server::Capped` writes round it (#278), spelled out for the
+/// quotes `server::Capped` writes round it, spelled out for the
 /// reason [`CAP`] is.
 ///
 /// Eight less than the cap, which is what the widest shape a site wraps
@@ -142,12 +142,12 @@ const SUPPORTED_VERSION: &str = "2025-11-25";
 const PROBE: char = 'é';
 
 /// The byte a terminal reads as the start of a control sequence, and the
-/// one it rings the bell for (#266).
+/// one it rings the bell for.
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
 
 /// The characters that end a line, or a column, for whatever reads
-/// stderr next (#275). LF is the line separator itself; CR is one to a
+/// stderr next. LF is the line separator itself; CR is one to a
 /// terminal and to a good many log shippers; TAB ends a column in the
 /// field-separated formats they parse into; and U+2028 ends a line for
 /// every consumer that splits the way Python, Java and JavaScript do,
@@ -170,7 +170,7 @@ const LS: char = '\u{2028}';
 const FORGED_LINE: &str = "2026-09-05T00:00:00.000000Z  INFO bugwarden::server: FORGED LINE";
 
 /// A `query` shaped like the tail of the very line it lands on: a value,
-/// then a space, then two `key=value` pairs of the client's own (#278).
+/// then a space, then two `key=value` pairs of the client's own.
 /// `status` is a field the same line really carries, so a reader fooled
 /// by this one reads `HACKED` where the server wrote `ALL`.
 const FORGING_PAIR: &str = "evil status=HACKED limit=999";
@@ -514,7 +514,7 @@ fn assert_escaped_never_raw(log: &str, bytes: &[(char, &str, &str)]) {
     }
 }
 
-/// No raw ESC and no raw BEL anywhere on stderr (#266), each present in
+/// No raw ESC and no raw BEL anywhere on stderr, each present in
 /// the spelling the field carrying it uses.
 ///
 /// The two differ, and the caller says which it expects. The spelling
@@ -529,7 +529,7 @@ fn assert_control_bytes_escaped(log: &str, esc: &str, bel: &str) {
     assert_escaped_never_raw(log, &[(ESC, "ESC", esc), (BEL, "BEL", bel)]);
 }
 
-/// No raw CR and no raw TAB in stderr's line texts (#275).
+/// No raw CR and no raw TAB in stderr's line texts.
 ///
 /// LF is not in this list and cannot be: it is the separator between the
 /// lines being read. That the client's LF opened no line of its own is
@@ -545,7 +545,7 @@ fn assert_cr_and_tab_escaped(log: &str) {
 /// For a value written BARE — rmcp's `%id`, an id array of ours — where
 /// there is no closing delimiter to find. A client string of ours is
 /// quoted and read with [`quoted_field`] instead, because a caller-named
-/// `ends_with` is a boundary the VALUE can move (#278).
+/// `ends_with` is a boundary the VALUE can move.
 fn logged_field<'a>(line: &'a str, field: &str, ends_with: Option<&str>) -> &'a str {
     let after = line
         .split_once(field)
@@ -566,7 +566,7 @@ fn logged_field<'a>(line: &'a str, field: &str, ends_with: Option<&str>) -> &'a 
 /// [`logged_field`] ends a value where the CALLER says the next field
 /// begins, which is exactly what a `%` field let a client move: a
 /// `query` of `evil status=HACKED limit=999` handed it `evil`, because
-/// the client's own ` status=` came first (#278). A quoted value ends at
+/// the client's own ` status=` came first. A quoted value ends at
 /// its own closing quote — the first `"` OUTSIDE an escape, which is not
 /// the same as the first `"` no backslash precedes: a value ending in a
 /// backslash renders `…\\"` and closes there — so this reads the
@@ -666,7 +666,7 @@ struct Site {
     rust_log: Option<&'static str>,
     needle: &'static str,
     /// The field as it reaches the line, up to where the client's own
-    /// text begins: `query="` for a `?Capped` field (#278),
+    /// text begins: `query="` for a `?Capped` field,
     /// `resolution=Some("` for an `?Option<Capped>` one, and a bare
     /// `client_requested=` for the one row rmcp writes itself. Everything
     /// it carries past the `=` is [`decoration`], and the trailing quote
@@ -678,7 +678,7 @@ struct Site {
 
 /// The characters a field's own rendering spends before the client's
 /// text starts: one for the opening quote every client string of ours
-/// carries (#278), six for `Some("`, none for the field rmcp writes raw.
+/// carries, six for `Some("`, none for the field rmcp writes raw.
 ///
 /// Since #260 the sink's budget covers the RENDERED value — it sees a
 /// stream of characters and cannot know which of them the client wrote —
@@ -843,7 +843,7 @@ fn sites(probe: &str) -> Vec<Site> {
         },
         Site {
             // Ours; rmcp's copy is the next row, worded differently since
-            // rmcp 3.2 and carrying the same version raw (#260).
+            // rmcp 3.2 and carrying the same version raw.
             tool: None,
             arguments: json!({}),
             policy: None,
@@ -911,7 +911,7 @@ async fn every_tracing_field_that_formats_a_client_string_is_cut_to_the_cap() {
             );
             continue;
         };
-        // Ours (#278). `Capped` bounds the value itself and writes both
+        // Ours. `Capped` bounds the value itself and writes both
         // quotes, so the run is ITS budget, the closing delimiter is on
         // the line, and the whole field still fits the sink's cap — which
         // is what keeps a cut from opening the value.
@@ -1098,7 +1098,7 @@ async fn a_raised_filter_opens_no_line_the_sink_does_not_cut() {
     }
 }
 
-/// A `%` field is written verbatim (#266): tracing-subscriber sanitizes
+/// A `%` field is written verbatim: tracing-subscriber sanitizes
 /// `message` and `record_error` and nothing else, and most of the client
 /// strings this workspace logged were `%`, `query` among them. A `query` of
 /// ESC `[2J` clears the operator's terminal and BEL rings it; exactly one
@@ -1160,7 +1160,7 @@ async fn rmcps_own_fields_never_reach_stderr_as_raw_control_bytes() {
 
 /// A LINE is the unit an operator greps and a log shipper ships, so a
 /// client field carrying LF ends the server's line and opens
-/// one of its own (#275) unless LF, CR and TAB are escaped: a
+/// one of its own unless LF, CR and TAB are escaped: a
 /// `query` of `a`CR`b`TAB`c`LF plus a hand-written timestamp
 /// otherwise puts a second, well-formed
 /// `INFO bugwarden::server:` line on stderr.
@@ -1242,7 +1242,7 @@ async fn a_client_field_can_neither_end_a_stderr_line_nor_open_one() {
 }
 
 /// A field's VALUE could be shaped like a later ` key=value` pair, and a
-/// `%` field gave no sign of where it stopped (#278): a `query` of
+/// `%` field gave no sign of where it stopped: a `query` of
 /// `evil status=HACKED limit=999` rendered as
 /// `query=evil status=HACKED limit=999 status=ALL …`, and every reader
 /// that splits a line into fields — a shipper's extractor, a
@@ -1302,7 +1302,7 @@ async fn a_client_field_cannot_forge_a_later_field_on_its_own_line() {
 
 /// Bugzilla's error `message` is client-influenced and was logged bare
 /// (`error=%e`), so a version of `1.0 status=HACKED limit=999` forged
-/// logfmt keys on the `create_bug: upstream refused` line (#288).
+/// logfmt keys on the `create_bug: upstream refused` line.
 ///
 /// A `%e` site fails here: the sink caps and escapes the text but cannot
 /// mark where a `%` value ends, so [`quoted_field`] would not find an
@@ -1464,7 +1464,7 @@ async fn a_refused_writes_text_is_a_quoted_debug_field() {
 }
 
 /// A quote marks a boundary only if it SURVIVES, and until `Capped`
-/// budgeted its own rendering the sink cut it off (#278). The sink
+/// budgeted its own rendering the sink cut it off. The sink
 /// bounds a field at 1024 RENDERED characters and cannot see that a
 /// value is open, so a `query` just over that bound reached stderr as
 /// `query="` plus its text and no terminator; a quote-honouring reader
@@ -1602,8 +1602,7 @@ async fn bug_ids_reach_stderr_as_a_raw_count_and_a_distinct_head() {
 
 #[tokio::test]
 async fn every_dependency_array_reaches_stderr_as_a_count_and_a_head() {
-    // Four client-sized arrays on one line, each refused only further down
-    // (#258).
+    // Four client-sized arrays on one line, each refused only further down.
     let sent = Guard::MAX_ASSESS_IDS + 5;
     let list = |base: u64| (base..base + sent as u64).collect::<Vec<u64>>();
     let line = tool_call_log_line(

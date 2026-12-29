@@ -23,7 +23,7 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 /// Deliberately distinctive so a leak into any error text is unmistakable (I12).
 const KEY: &str = "SUPERSECRETKEY123";
 
-/// Any identity will do here — the client requires one (#55) but these
+/// Any identity will do here — the client requires one but these
 /// suites assert nothing about it; `user_agent_wiremock.rs` owns that
 /// proof. Names neither crate, so a check for either finds nothing.
 const TEST_USER_AGENT: &str = "probe-agent/0.0.0";
@@ -44,7 +44,7 @@ fn client_no_retry_wait(server: &MockServer) -> BugzillaClient {
     client(server).with_retry_delays([std::time::Duration::ZERO; 2])
 }
 
-/// Connect-time failure that wiremock's 127.0.0.1 pool cannot serve (#115).
+/// Connect-time failure that wiremock's 127.0.0.1 pool cannot serve.
 ///
 /// The address is `127.0.0.1:1`. Port 1 is privileged: a non-root
 /// wiremock listener binds `127.0.0.1:0` and cannot occupy it, so a
@@ -56,7 +56,7 @@ fn client_no_retry_wait(server: &MockServer) -> BugzillaClient {
 ///
 /// `crates/bugwarden/tests/common/refused.rs` is this function's twin —
 /// it says where the probe belongs and why this package cannot share it
-/// — and `the_core_copy_matches` there pins the bodies (#287).
+/// — and `the_core_copy_matches` there pins the bodies.
 fn refused_base_url() -> String {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 1));
     assert!(
@@ -214,7 +214,7 @@ async fn assess_costs_one_request_per_distinct_id_whatever_the_answer() {
                 // Whatever name the guard denies under here, validation must
                 // refuse an operator rule spelled the same — the reservation
                 // has to track the name actually emitted, not a copy of it
-                // that a rename could leave behind (#84).
+                // that a rename could leave behind.
                 let policy = format!("[[rule]]\nname = \"{rule}\"\naction = \"deny\"\n");
                 assert!(
                     Policy::from_toml_str(&policy).is_err(),
@@ -377,7 +377,7 @@ async fn assess_single_id_failure_makes_exactly_one_request() {
 #[tokio::test]
 async fn assess_retries_a_rate_limited_classification_fetch() {
     // A 429 says nothing about the bug, so the fetch is retried and the
-    // accessible bug is granted instead of denied as unavailable (#474).
+    // accessible bug is granted instead of denied as unavailable.
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug"))
@@ -580,8 +580,8 @@ async fn a_body_read_timeout_keeps_the_seen_status_and_is_not_retried() {
     // timeout: a final status was seen, so the failure is never
     // retried, and its loggable facts carry that status classed as
     // transport — not as the timeout class, which is reserved for an
-    // attempt that saw no final status and may have been retried
-    // (#474). The aggregate warn is where an operator reads the
+    // attempt that saw no final status and may have been retried.
+    // The aggregate warn is where an operator reads the
     // difference, so its fields are pinned with the error's.
     use std::sync::atomic::Ordering;
 
@@ -822,7 +822,7 @@ async fn a_body_read_timeout_keeps_the_seen_status_in_status_warns() {
     // a 200 response line is not a Bugzilla refusal, so a warn built
     // from the refusal type alone would log no status and read like a
     // pre-header timeout; the seen status must reach both warns, with
-    // no response text beside it (#488).
+    // no response text beside it.
     use std::sync::atomic::Ordering;
 
     let server = stall_server(5);
@@ -1098,7 +1098,7 @@ async fn client_create_bug_posts_the_payload_to_rest_bug() {
 
     // The payload travels as the POST body, untouched.
     //
-    // Select the request by method and path rather than by position (#93).
+    // Select the request by method and path rather than by position.
     // The recording can contain more than the create POST — `[0]` would
     // then assert against the wrong request.
     let reqs = server.received_requests().await.expect("recording enabled");
