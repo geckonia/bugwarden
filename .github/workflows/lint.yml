@@ -51,8 +51,9 @@ jobs:
     # typos spell-checks source, docs and comments; config is
     # typos.toml at the repo root (allowlist-only;
     # auto-discovered). Narration checks storytelling comments
-    # in the diff and in the whole tree: a comment states
-    # current fact or why, in short form. Dependency review
+    # and Markdown prose in the diff and in the whole tree:
+    # prose states current fact or why, in short form.
+    # Dependency review
     # blocks PRs that add a vulnerable or copyleft dependency
     # before merge, complementing Dependabot, which only
     # alerts once code is on main.
@@ -64,7 +65,7 @@ jobs:
           persist-credentials: false
           # Full history for the narration diff scan base.
           fetch-depth: 0
-      - uses: geckonia/shared-ci-actions/lint@9ce6c5a0d8d8fa15b961e4dd05f2f1540d71ce8b # v3.4.0
+      - uses: geckonia/shared-ci-actions/lint@9b22cc11a7d2415cb2cd02da06db0655519cf201 # v3.5.0
         with:
           checks: actionlint,typos,narration,dependency-review
           # scripts/ holds the only shell scripts in the tree.
