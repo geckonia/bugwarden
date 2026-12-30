@@ -147,6 +147,8 @@ container and that organization policy permits publication.
 Each crate owner must configure Trusted Publishing for `geckonia/bugwarden`,
 workflow `release.yml`, no environment. Keep a second authorized owner
 for recovery. The separate bump PR uses `BUMP_PAT`; its maintainer should
-verify expiry and repository contents and pull-request write access.
+verify expiry and repository contents and pull-request write access
+(the same PAT also needs workflows write for `pin-bump.yml`, which
+rewrites `.github/workflows`).
 If the bump fails, prepare the PR manually. Never rerun publication just
 to create a bump PR.
