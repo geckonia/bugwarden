@@ -8,8 +8,7 @@
 # (a dedicated fine-grained PAT needing contents:write and
 # pull-requests:write on geckonia/bugwarden; pin-bump.yml
 # additionally requires workflows:write on the same PAT —
-# see its header, including the unknown-permissions caveat;
-# this job touches only Cargo.lock): a PR opened with
+# see its header; this job touches only Cargo.lock): a PR opened with
 # GITHUB_TOKEN starts no workflows, so CI would never run and the PR
 # could never go green or auto-merge. Events the PAT creates trigger
 # workflows, so the PR goes through the same CI + review gate as any
