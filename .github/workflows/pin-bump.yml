@@ -20,10 +20,10 @@
 # CI + review gate as a Dependabot PR. A re-run reuses the
 # branch and PR a previous run left behind.
 #
-# The token owner has confirmed the PAT scope: BUMP_PAT is
-# set on every repository with contents:write,
-# pull-requests:write and workflows:write, this repository
-# included, so the weekly schedule below stays enabled. A
+# The token owner has confirmed the PAT scope for
+# geckonia/bugwarden: BUMP_PAT carries contents:write,
+# pull-requests:write and workflows:write on this
+# repository, so the weekly schedule below stays enabled. A
 # current-pin no-op run exits before pushing, so a green
 # first run alone does not prove a bump push works.
 name: Bump pins
