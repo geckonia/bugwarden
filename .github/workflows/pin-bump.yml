@@ -24,14 +24,13 @@
 # Dispatch-only until the token owner confirms, in the
 # fine-grained PAT settings, that BUMP_PAT selects this
 # repository and carries contents:write, pull-requests:write
-# and workflows:write, and says so on the PR that adds this
-# workflow (confirmation only, never the credential itself).
+# and workflows:write, and confirms that on the pull
+# request (confirmation only, never the credential itself).
 # The existing secret's actual permissions are unknown, and
 # a current-pin no-op run exits before pushing, so a green
 # manual run does not establish that a bump push works.
 # Once confirmed, restore the commented weekly schedule
-# below (followup commit on that PR if before merge, else an
-# immediate disjoint PR); until then merging this workflow
+# below in a followup pull request; until then this workflow
 # enables no scheduled push.
 name: Bump pins
 
