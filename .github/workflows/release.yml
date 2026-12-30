@@ -14,6 +14,10 @@ permissions:
 
 # Same group as the image-refresh caller: a release and a
 # base-image refresh never publish the image at the same time.
+# The group is workflow-wide, so check-version also queues
+# behind a running refresh; docs/RELEASING.md tells the tagger
+# to check the image-publish queue before tagging, since main
+# advancing during that wait makes the tip check reject the tag.
 concurrency:
   group: image-publish
   cancel-in-progress: false

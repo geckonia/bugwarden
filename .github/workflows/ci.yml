@@ -473,8 +473,9 @@ jobs:
           load: "true"
           push: "false"
 
-      # The assertions live in scripts/container-smoke.sh so release.yml can
-      # run the identical set against each architecture's pushed digest;
+      # The assertions live in scripts/container-smoke.sh so release.yml and
+      # image-refresh.yml can run the identical set against each
+      # architecture's pushed digest;
       # actionlint's per-`run:` shellcheck stops at a workflow file, so
       # lint.yml shellchecks the script whole.
       - name: Serve behind the bearer gate with a mounted policy
