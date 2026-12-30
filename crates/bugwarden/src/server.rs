@@ -1183,11 +1183,11 @@ fn handler_panicked() -> McpError {
 /// Polls `F` inside [`std::panic::catch_unwind`], turning a panicking poll
 /// into an `Err` for the caller instead of an unwind past it.
 ///
-/// Needed because rmcp answers a request from inside a task it spawns and
-/// whose `JoinHandle` it drops (`service.rs`), and it catches nothing: a
-/// handler that panics unwinds that task, `sink.send` never runs, and the
-/// request is answered by nobody while the session stays up. See "rmcp trap
-/// — a panicking handler answers nothing" in DESIGN.md.
+/// Retained for audit and payload reasons: rmcp 3.17.1 catches handler
+/// panics itself and answers a fixed internal error, but that outer catch
+/// writes no audit record. Catching at bugwarden's dispatch boundary
+/// produces the record and drops the panic payload unformatted. See "rmcp
+/// trap — a panicking handler used to answer nothing" in DESIGN.md.
 ///
 /// The inner future is polled **in place**, not re-spawned: rmcp scopes
 /// `ORIGINATING_REQUEST` around every request and bugwarden-core's
@@ -10390,7 +10390,7 @@ mod tests {
 
     /// Call the probe and return the protocol error the request must be
     /// answered with. Bounded like every request here, and here the bound
-    /// is the point: a panicking handler that answers nothing is the exact
+    /// is the point: a panicking handler that used to answer nothing is the exact
     /// defect under test.
     async fn panic_probe_error(client: &RunningService<RoleClient, ()>) -> McpError {
         let answered = bounded(

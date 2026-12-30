@@ -2001,7 +2001,7 @@ Decisions, all deliberate:
   upstream legs the counters had collected before the panic. Those are kept,
   not cleared: the record describes what the call did, and a guard decision
   taken before the panic was taken. The process keeps serving; see "rmcp
-  trap — a panicking handler answers nothing" below.
+  trap — a panicking handler used to answer nothing" below.
   The record is accepted by every configured sink before the response is
   returned (the file write is synchronous; the OTLP hand-off only queues).
   `initialize` is always recorded, with no configuration knob to turn it
@@ -3357,10 +3357,10 @@ wired, `server.rs` and `main.rs` are the reference.
   accessor.
 - **rmcp trap — over stdio, a non-`discover` first request CHOOSES the lifecycle
   before it is answered.** `serve_server_with_ct_inner` (rmcp 3.17.1
-  `service/server.rs:551-735`) reads the session's lifecycle off the first
+  `service/server.rs:603`) reads the session's lifecycle off the first
   non-`ping`, non-`discover` frame with complete `_meta` at a served revision:
   that request is taken as a commitment to the handshake-free one, and
-  `Peer::set_inline_protocol_version()` (`:660`) is called BEFORE the handler
+  `Peer::set_inline_protocol_version()` (`:712`) is called BEFORE the handler
   answers. That mark is a sticky `OnceLock<ProtocolVersion>` — no
   later `initialize` clears it (a later `initialize` succeeds and stores peer
   info, `handler/server.rs:388`, leaving it set), and both it and its reader are
@@ -3560,8 +3560,7 @@ wired, `server.rs` and `main.rs` are the reference.
   without bugwarden. Bugwarden's own dispatch catcher below fires first
   and stays: rmcp's catch writes no audit record, while ours produces
   the record and drops the payload unformatted. The audit consequence
-  is the
-  sharper one, since the ordinary record is written after the dispatch
+  is the sharper one, since the ordinary record is written after the dispatch
   returns: a panic between the guard's decision and the record left no
   record at all, and "presence, never content" assumes the record exists.
   Found by a hand-applied mutant in `quicksearch_window` — arithmetic that
@@ -3744,12 +3743,14 @@ wired, `server.rs` and `main.rs` are the reference.
   produced none, and can make nothing succeed that failed before. The
   scope is the HANDLER, so a panic in `call_tool`'s own bookkeeping after
   the dispatch returns — building the record, `session_info`, the
-  debug-only assert in `response_bytes` — is outside the catcher and is
-  still answered by nobody. That is deliberate and not a gap being
-  ignored: no production panic site exists on that stretch today, and
-  widening the catcher to cover the recording path would mean answering a
-  request whose record may be half-built, which is the opposite of what
-  I15 asks for.
+  debug-only assert in `response_bytes` — is outside bugwarden's catcher.
+  Rmcp 3.17.1's outer catch now answers such a panic with its fixed
+  internal error, potentially with no or a half-built audit record; that
+  residual cannot be prevented from inside and is accepted: no production
+  panic site exists on that stretch today, and widening bugwarden's
+  catcher to cover the recording path would mean answering a request
+  whose record may be half-built, which is the opposite of what I15 asks
+  for.
 - **rmcp trap — `input_schema` is schemars' rendering, unfiltered by rmcp.**
   `SchemaSettings::draft2020_12()` (`handler/server/common.rs`) runs zero
   transforms, so whatever schemars 1.x emits for a `#[tool]` param struct is
