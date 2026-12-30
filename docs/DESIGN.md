@@ -3544,19 +3544,23 @@ wired, `server.rs` and `main.rs` are the reference.
   two sources agree there and a gate reading only the peer survives every wire
   test. Only a hand-built context with a peer carrying no info at all separates
   them.
-- **rmcp trap — a panicking handler answers nothing, and rmcp catches
-  nothing.** The serve loop dispatches each request through
-  `spawn_service_task` (`service.rs:1390`, a bare `tokio::spawn` at
-  `:1395`) and DROPS the returned `JoinHandle`; the reply is sent from
-  inside that task, at its end (`:1692`). Since rmcp 3.4 that
-  includes the first request of a stdio session opened without
-  `initialize` (see the stdio trap above). There is no `catch_unwind`
-  anywhere in rmcp 3.17. So a tool handler that panics unwinds its own task
-  and nothing else: no error goes out, no transport closes, the session and
-  every other request stay healthy — and the request that panicked is
-  answered by nobody. An rmcp client then waits forever
-  (`PeerRequestOptions::default()` carries `timeout: None`); any other
-  client waits for whatever deadline it set. The audit consequence is the
+- **rmcp trap — a panicking handler used to answer nothing; rmcp
+  3.17.1 now catches, bugwarden still catches first.** The serve loop
+  dispatches each request through `spawn_service_task`
+  (`service.rs:1754`, a bare `tokio::spawn`) and DROPS the returned
+  `JoinHandle`; the reply is sent from inside that task. Since rmcp 3.4
+  that includes the first request of a stdio session opened without
+  `initialize` (see the stdio trap above). Through the previous patch
+  there was no `catch_unwind` on that path: a panicking tool handler
+  unwound its own task, no error went out, and the request was answered
+  by nobody — an rmcp client waited forever
+  (`PeerRequestOptions::default()` carries `timeout: None`). Rmcp
+  3.17.1 wraps `handle_request` in `catch_unwind` (`service.rs:2176`)
+  and answers a fixed internal error, so the wire no longer hangs even
+  without bugwarden. Bugwarden's own dispatch catcher below fires first
+  and stays: rmcp's catch writes no audit record, while ours produces
+  the record and drops the payload unformatted. The audit consequence
+  is the
   sharper one, since the ordinary record is written after the dispatch
   returns: a panic between the guard's decision and the record left no
   record at all, and "presence, never content" assumes the record exists.
@@ -3673,7 +3677,7 @@ wired, `server.rs` and `main.rs` are the reference.
   handshake rmcp runs the session loop — its own code, and with it
   `DiscoverAnswering` and `BoundedLines::poll_read` — in a spawned task,
   and a panic there comes back from `RunningService::waiting` (rmcp 3.17.1
-  `service.rs:1167`) as tokio's `JoinError`, which quotes a string payload
+  `service.rs:1530`) as tokio's `JoinError`, which quotes a string payload
   in its Display (`task N panicked with message "…"`) and in its Debug
   (`JoinError::Panic(Id(N), "…", …)`) alike. `?` on it put that text on
   the `Error:` line Rust writes for `main`'s returned error — fd 2, which
