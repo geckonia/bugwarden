@@ -59,6 +59,16 @@ version tag, override branch protections or borrow credentials.
    analyses and lint. Confirm Docker smoke passes: pinned base images can
    disappear from the registry. Rebase-merge normally.
 
+## Pre-tag crates.io check
+
+For both `bugwarden-core` and `bugwarden`, verify before tagging:
+
+- [ ] Trusted Publishing configured: repository `geckonia/bugwarden`,
+  workflow `release.yml`, no environment.
+- [ ] Require trusted publishing for all new versions: enabled.
+- [ ] Owner `github:geckonia:maintainers` present.
+- [ ] A second authorized owner exists for recovery.
+
 ## Publish once
 
 Record the merged PR's full commit SHA. Wait for green `main` checks on
