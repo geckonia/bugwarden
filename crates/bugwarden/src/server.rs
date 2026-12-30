@@ -1187,7 +1187,7 @@ fn handler_panicked() -> McpError {
 /// panics itself and answers a fixed internal error, but that outer catch
 /// writes no audit record. Catching at bugwarden's dispatch boundary
 /// produces the record and drops the panic payload unformatted. See "rmcp
-/// trap — a panicking handler used to answer nothing" in DESIGN.md.
+/// trap — handler panics and the audit record" in DESIGN.md.
 ///
 /// The inner future is polled **in place**, not re-spawned: rmcp scopes
 /// `ORIGINATING_REQUEST` around every request and bugwarden-core's
@@ -10390,7 +10390,7 @@ mod tests {
 
     /// Call the probe and return the protocol error the request must be
     /// answered with. Bounded like every request here, and here the bound
-    /// is the point: a panicking handler that used to answer nothing is the exact
+    /// is the point: a panicking handler that answers nothing is the exact
     /// defect under test.
     async fn panic_probe_error(client: &RunningService<RoleClient, ()>) -> McpError {
         let answered = bounded(

@@ -2001,7 +2001,7 @@ Decisions, all deliberate:
   upstream legs the counters had collected before the panic. Those are kept,
   not cleared: the record describes what the call did, and a guard decision
   taken before the panic was taken. The process keeps serving; see "rmcp
-  trap — a panicking handler used to answer nothing" below.
+  trap — handler panics and the audit record" below.
   The record is accepted by every configured sink before the response is
   returned (the file write is synchronous; the OTLP hand-off only queues).
   `initialize` is always recorded, with no configuration knob to turn it
@@ -3544,8 +3544,8 @@ wired, `server.rs` and `main.rs` are the reference.
   two sources agree there and a gate reading only the peer survives every wire
   test. Only a hand-built context with a peer carrying no info at all separates
   them.
-- **rmcp trap — a panicking handler used to answer nothing; rmcp
-  3.17.1 now catches, bugwarden still catches first.** The serve loop
+- **rmcp trap — handler panics and the audit record; rmcp
+  3.17.1 catches, bugwarden catches first.** The serve loop
   dispatches each request through `spawn_service_task`
   (`service.rs:1754`, a bare `tokio::spawn`) and DROPS the returned
   `JoinHandle`; the reply is sent from inside that task. Since rmcp 3.4
