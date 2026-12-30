@@ -149,6 +149,9 @@ workflow `release.yml`, no environment. Keep a second authorized owner
 for recovery. The separate bump PR uses `BUMP_PAT`; its maintainer should
 verify expiry and repository contents, pull-request and workflows
 write access (workflows write is for `pin-bump.yml`, which rewrites
-`.github/workflows`).
+`.github/workflows`). `pin-bump.yml` stays dispatch-only until the
+token owner confirms that repository selection and those write
+permissions; restoring its weekly schedule is the followup once
+confirmed.
 If the bump fails, prepare the PR manually. Never rerun publication just
 to create a bump PR.
