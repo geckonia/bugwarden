@@ -62,7 +62,12 @@ version tag, override branch protections or borrow credentials.
 ## Publish once
 
 Record the merged PR's full commit SHA. Wait for green `main` checks on
-that SHA. Recheck for competing releases and confirm `origin` points to
+that SHA. Check the `image-publish` queue before tagging: the release
+and image-refresh workflows share that concurrency group, so a release
+tagged while a refresh runs queues behind it, and `check-version`
+rejects the tag if `main` advances during the wait. Tag only when no
+image-refresh run is active or queued. Recheck for competing releases
+and confirm `origin` points to
 `geckonia/bugwarden`. In Bash, set `sha` and `version` to the approved
 values. Use `X.Y.Z` or a hyphenated prerelease such as `X.Y.Z-rc.1`,
 without a `v`. Run the checks before pushing:

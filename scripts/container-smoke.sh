@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runtime assertions on the bugwarden container image: the things only running
-# it can prove (#202, #225). Two callers, so the set cannot drift between them
-# — ci.yml smokes a locally built amd64 image on PRs, release.yml smokes each
-# architecture's pushed digest before container-manifest publishes the tag.
+# it can prove (#202, #225). Three callers, so the set cannot drift between
+# them — ci.yml smokes a locally built amd64 image on PRs, release.yml and
+# the image-refresh workflow smoke each architecture's pushed digest before
+# the manifest publishes the tag.
 #
 #   usage: scripts/container-smoke.sh serve|uid|sigterm|policy|shell|ca
 #
