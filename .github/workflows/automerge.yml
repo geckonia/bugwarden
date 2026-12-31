@@ -50,7 +50,7 @@ jobs:
     steps:
       # Minor/patch only, rmcp never (design-stamp), human commits
       # never, stale flag cleared when eligibility flips.
-      - uses: geckonia/shared-ci-actions/dependabot-automerge@d8857a865383511297ed32a3f5f0ddafee56b4f1 # v3.6.0
+      - uses: geckonia/shared-ci-actions/dependabot-automerge@4a6e0d576f709d6d1c0916d3c447e1639836c3d6 # v3.7.0
         with:
           mode: enable
           token: ${{ github.token }}
@@ -73,7 +73,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: geckonia/shared-ci-actions/dependabot-automerge@d8857a865383511297ed32a3f5f0ddafee56b4f1 # v3.6.0
+      - uses: geckonia/shared-ci-actions/dependabot-automerge@4a6e0d576f709d6d1c0916d3c447e1639836c3d6 # v3.7.0
         with:
           mode: revoke
           token: ${{ github.token }}
