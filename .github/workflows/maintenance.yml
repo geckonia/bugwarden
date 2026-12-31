@@ -1,0 +1,93 @@
+# Weekly maintenance: one schedule runs the freshness,
+# lockfile-refresh, toolchain-pin, and pin-bump jobs of the
+# shared reusable workflow as independent jobs, so one job
+# failing does not skip the others and the run conclusion
+# is the one failure signal.
+#
+# Freshness fails on a stale Cargo.lock, an unused
+# dependency, an outdated dependency, a cargo-audit
+# advisory, and a cargo-deny policy failure. It does not
+# block feature PRs. advisories.yml runs the
+# advisories-only deny check in its own slot, so a RustSec
+# advisory surfaces there even when another freshness
+# check fails first here.
+#
+# Writes authenticate with secrets.BUMP_PAT (the repo
+# automation PAT: contents:write, pull-requests:write and
+# workflows:write on geckonia/bugwarden; workflows:write
+# is needed because pin bump PRs touch workflow files): a
+# PR opened with GITHUB_TOKEN starts no workflows, so CI
+# would never run on it. Bump and refresh PRs are not
+# auto-merged; they go through the same CI + review gate
+# as a Dependabot PR. A re-run reuses the branch and PR a
+# previous run left behind; a refresh run with nothing to
+# update closes the PR and deletes the branch. Overlap
+# with Dependabot: a refresh PR and a Dependabot PR can
+# touch the same lockfile entries; close whichever goes
+# stale first.
+#
+# The toolchain is pinned to 1.100.1, matching
+# rust-toolchain.toml, for both the freshness and
+# lockfile-refresh jobs; move them together.
+#
+# Toolchain-pin is resolve-only (max age zero): every
+# workflow pins dtolnay/rust-toolchain to one
+# master-branch commit and selects the toolchain through
+# its input; Dependabot ignores the action (see
+# dependabot.yml), so the pin moves deliberately, and a
+# master-branch commit stays reachable upstream.
+#
+# Pins: shared-ci-actions only. Dependabot's weekly
+# cadence left the shared-ci pins stale across a tag
+# burst, so this tracks the newest release tag directly
+# and rewrites every pin as a set, including this
+# workflow's own reusable-workflow pin; `current` reports
+# the oldest pin, so a mixed set bumps as one PR. Adding
+# a pin is adding an entry.
+name: maintenance
+
+on:
+  schedule:
+    # Weekly, Mondays 05:17 UTC.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+# Least privilege: every write authenticates with the
+# PAT, so GITHUB_TOKEN needs read only.
+permissions:
+  contents: read
+
+# One maintenance run at a time; a dispatch queues behind
+# a pending weekly run instead of replacing it, and a
+# running run is never cancelled. The group names the
+# workflow alone, so a dispatch off any ref never races
+# the automation branches.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  maintenance:
+    uses: geckonia/shared-ci-actions/.github/workflows/maintenance.yml@4a6e0d576f709d6d1c0916d3c447e1639836c3d6 # v3.7.0
+    with:
+      token-name: BUMP_PAT
+      rust-toolchain: "1.100.1"
+      toolchain-pin-max-age-days: "0"
+      toolchain-pin-branch: master
+      pins: >-
+        [
+          {
+            "name": "shared-ci",
+            "upstream": "geckonia/shared-ci-actions",
+            "tag-pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "current-command": "grep -rhoE 'geckonia/shared-ci-actions/[^@[:space:]]+@[0-9a-f]{40} # v[0-9]+\\.[0-9]+\\.[0-9]+' .github/workflows | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$' | sort -V | head -1",
+            "update-command": "python3 - <<'PY'\nimport os\nimport re\nimport sys\nfrom pathlib import Path\n\nlatest = os.environ[\"LATEST\"]\nsha = os.environ[\"SHA\"]\nif not re.fullmatch(r\"v[0-9]+\\.[0-9]+\\.[0-9]+\", latest):\n    sys.exit(f\"LATEST is not a release tag: {latest!r}\")\nif not re.fullmatch(r\"[0-9a-f]{40}\", sha):\n    sys.exit(f\"SHA is not a commit sha: {sha!r}\")\n\nuses_re = re.compile(\n    r\"(geckonia/shared-ci-actions/[^\\s@]+@)\"\n    r\"[0-9a-f]{40} # v[0-9]+\\.[0-9]+\\.[0-9]+\"\n)\nref_re = re.compile(\n    r\"(repository:[ \\t]*geckonia/shared-ci-actions[ \\t]*\\n\"\n    r\"[ \\t]*ref:[ \\t]*)\"\n    r\"[0-9a-f]{40} # v[0-9]+\\.[0-9]+\\.[0-9]+\"\n)\nuses_any = re.compile(\n    r\"geckonia/shared-ci-actions/[^\\s@]+@([0-9a-f]{40})\"\n    r\"(?: # (v[0-9]+\\.[0-9]+\\.[0-9]+))?\"\n)\nref_any = re.compile(\n    r\"repository:[ \\t]*geckonia/shared-ci-actions[ \\t]*\\n\"\n    r\"[ \\t]*ref:[ \\t]*([0-9a-f]{40})\"\n    r\"(?: # (v[0-9]+\\.[0-9]+\\.[0-9]+))?\"\n)\n\nworkflows = sorted(\n    list(Path(\".github/workflows\").glob(\"*.yml\"))\n    + list(Path(\".github/workflows\").glob(\"*.yaml\"))\n)\nif not workflows:\n    sys.exit(\"no workflow files under .github/workflows\")\n\nrewrites = 0\nchanged = 0\nfor path in workflows:\n    text = path.read_text(encoding=\"utf-8\")\n    new, n_uses = uses_re.subn(rf\"\\g<1>{sha} # {latest}\", text)\n    new, n_ref = ref_re.subn(rf\"\\g<1>{sha} # {latest}\", new)\n    rewrites += n_uses + n_ref\n    if new != text:\n        path.write_text(new, encoding=\"utf-8\")\n        changed += 1\n    # Fail closed on any shared-ci pin the rewrite\n    # did not bring to the target, including one\n    # without a version comment.\n    for pattern in (uses_any, ref_any):\n        for match in pattern.finditer(new):\n            if match.group(1) != sha or match.group(2) != latest:\n                sys.exit(\n                    f\"{path}: shared-ci pin left at \"\n                    f\"{match.group(1)} # {match.group(2)}\"\n                )\n\nif rewrites == 0:\n    sys.exit(\"no shared-ci pins rewritten\")\nprint(\n    f\"rewrote {rewrites} shared-ci pins to {latest} \"\n    f\"({sha}) in {changed} changed files\"\n)\nPY\n",
+            "paths": ".github/workflows",
+            "branch": "pin-bump-shared-ci",
+            "title": "ci: bump shared-ci-actions pin to {latest}",
+            "body": "Weekly pin bump: shared-ci-actions {latest} replaces the {current} pin in every workflow. Not auto-merged: same CI + review gate as a Dependabot PR."
+          }
+        ]
+    secrets:
+      automation-token: ${{ secrets.BUMP_PAT }}

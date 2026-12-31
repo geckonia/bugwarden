@@ -157,9 +157,9 @@ container and that organization policy permits publication.
 The separate bump PR uses `BUMP_PAT`. The token owner has
 confirmed its scope for `geckonia/bugwarden`: contents,
 pull-requests and workflows write access on this repository
-(workflows write is for `pin-bump.yml`, which rewrites
-`.github/workflows`), so the weekly `pin-bump.yml` schedule stays
-enabled. When rotating the token, recheck its repository access,
-required permissions and expiry.
+(workflows write is for the maintenance pin-bump job, which
+rewrites `.github/workflows`), so the weekly maintenance
+schedule stays enabled. When rotating the token, recheck its
+repository access, required permissions and expiry.
 If the bump fails, prepare the PR manually. Never rerun publication just
 to create a bump PR.
