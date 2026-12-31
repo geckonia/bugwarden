@@ -11,7 +11,7 @@
 # runners, and a tag republished between them would build each from
 # different base contents. Dependabot's docker ecosystem bumps the
 # digests weekly.
-FROM registry.opensuse.org/opensuse/tumbleweed:latest@sha256:805ac7c37c40ea2eaa6ee430dcf35d8ad4f36d70045b5f8e9e78ac428bcd9d33 AS build
+FROM registry.opensuse.org/opensuse/tumbleweed:latest@sha256:7086bb4ab6d0db09acf9daf087fad1d866d85d91cf787a92de111d7ccd4d7e23 AS build
 ARG RUST_VERSION=1.100.1
 # gcc for aws-lc-sys (the rustls crypto provider compiles C from
 # source), cmake plus a make generator for its build, rustup for
@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # no shell or coreutils remain for an attacker who reaches the
 # container to run. scripts/container-smoke.sh pins the no-shell
 # property, the uid and the CA bundle.
-FROM registry.opensuse.org/opensuse/bci/bci-micro:latest@sha256:087379fc26b4d62a920e2a6fbc65d6819e7c475001ee93556f86ad925e3a1887
+FROM registry.opensuse.org/opensuse/bci/bci-micro:latest@sha256:5d3deba924649d7c81ec3c9678f26e7e3aa5d82260fb1d2db55e8261e1ae0902
 RUN rm -rf /usr/bin/* /usr/sbin/*
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="bugwarden" \
