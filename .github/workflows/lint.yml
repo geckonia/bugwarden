@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
           # Full history for the narration diff scan base.
           fetch-depth: 0
-      - uses: geckonia/shared-ci-actions/lint@4a6e0d576f709d6d1c0916d3c447e1639836c3d6 # v3.7.0
+      - uses: geckonia/shared-ci-actions/lint@87f6c1b87e0aec2cdc6b8ca0c7158fc5e6911958 # v3.8.0
         with:
           checks: actionlint,typos,narration,dependency-review
           # scripts/ holds the only shell scripts in the tree.
