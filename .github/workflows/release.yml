@@ -248,9 +248,11 @@ jobs:
           # installs on a too-old glibc and then dies at exec is worse than one
           # that fails to build. `release` needs us, so failing here costs a tag
           # and no more.
-          dpkg-deb -f "$deb" Depends | grep -q libc6 \
+          debdepends="$(dpkg-deb -f "$deb" Depends)"
+          grep -q libc6 <<<"$debdepends" \
             || { echo "::error::deb has no libc6 dependency"; exit 1; }
-          rpm -qp --requires "$rpm" | grep -q '^libc\.so' \
+          rpmrequires="$(rpm -qp --requires "$rpm")"
+          grep -q '^libc\.so' <<<"$rpmrequires" \
             || { echo "::error::rpm has no libc.so dependency"; exit 1; }
 
           # Every asset actually landed. The two lists differ by one entry on
@@ -270,8 +272,8 @@ jobs:
 
           # /etc/bugwarden is rpm-owned, so erasing the package does not orphan
           # it. dpkg tracks its own directories and needs no equivalent.
-          rpm -qp --qf '[%{FILENAMES}|%{FILEMODES:octal}\n]' "$rpm" \
-            | grep -qxF '/etc/bugwarden|40755' \
+          rpmowned="$(rpm -qp --qf '[%{FILENAMES}|%{FILEMODES:octal}\n]' "$rpm")"
+          grep -qxF '/etc/bugwarden|40755' <<<"$rpmowned" \
             || { echo "::error::rpm does not own /etc/bugwarden"; exit 1; }
 
           # I1: the shipped policy must not be loaded implicitly. A package that
@@ -569,7 +571,8 @@ jobs:
           docker create --name bugwarden-audit "$IMAGE"
           docker cp bugwarden-audit:/usr/local/bin/bugwarden /tmp/bugwarden
           docker rm bugwarden-audit
-          readelf -S /tmp/bugwarden | grep -q '\.dep-v0' \
+          sections="$(readelf -S /tmp/bugwarden)"
+          grep -q '\.dep-v0' <<<"$sections" \
             || { echo "::error::image binary is missing .dep-v0"; exit 1; }
 
       # ci.yml's assertions, same script, now on both architectures and against
