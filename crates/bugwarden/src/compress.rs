@@ -91,14 +91,26 @@ const NEGATIONS: &[&str] = &[
     "won't",
     "wouldn't",
     "shouldn't",
+    "couldn't",
     "mustn't",
     "isn't",
     "aren't",
     "wasn't",
     "weren't",
+    "haven't",
+    "hasn't",
+    "hadn't",
+    "ain't",
+    "shan't",
+    "needn't",
+    "daren't",
     "without",
     "nor",
     "neither",
+    "nothing",
+    "nobody",
+    "nowhere",
+    "no-one",
 ];
 
 /// Whether `word` always survives compression: anything carrying a
@@ -127,20 +139,35 @@ pub(crate) fn is_must_keep(word: &str) -> bool {
     }) {
         return true;
     }
-    let core = word
-        .trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')
+    // Pasted Bugzilla text carries typographic apostrophes
+    // (don’t, can’t) at least as often as ASCII ones; fold every
+    // apostrophe shape to ASCII before matching, or the negation
+    // pin silently misses exactly the text it exists for. Quotes
+    // around the word (‘never’) trim with the other punctuation.
+    let core: String = word
+        .trim_matches(|c: char| !c.is_alphanumeric() && !is_apostrophe(c))
+        .chars()
+        .map(|c| if is_apostrophe(c) { '\'' } else { c })
+        .collect::<String>()
         .to_ascii_lowercase();
-    NEGATIONS.contains(&core.as_str())
+    NEGATIONS.contains(&core.trim_matches('\''))
+}
+
+/// Apostrophe shapes pasted text arrives with: ASCII, the
+/// typographic pair, the modifier letter and the prime.
+#[cfg(any(feature = "compress", test))]
+fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '\u{2bc}' | '\u{2032}')
 }
 
 /// The indices of the words to keep, in increasing order: a word
 /// survives when its score exceeds the threshold or it is must-keep.
-/// A score vector that does not line up with the words keeps
-/// everything — a misaligned score must never drop a word it did not
-/// judge.
+/// A score vector that does not line up with the words, or carries
+/// a non-finite score, keeps everything — a misaligned or broken
+/// score must never drop a word it did not judge.
 #[cfg(any(feature = "compress", test))]
 pub(crate) fn kept_indices(words: &[&str], scores: &[f32]) -> Vec<usize> {
-    if scores.len() != words.len() {
+    if scores.len() != words.len() || scores.iter().any(|score| !score.is_finite()) {
         return (0..words.len()).collect();
     }
     words
@@ -185,6 +212,65 @@ pub(crate) fn compress_with(
         original_chars: text.chars().count(),
         text: compressed,
     }))
+}
+
+/// Reduce per-token `final_scores` to one score per word, the max
+/// over the word's tokens. Fail closed on every misalignment: a
+/// shape or length that is not one score per token, a non-finite
+/// score, a token naming a word outside the chunk, or a word no
+/// token scored. Any of those means the operator's model and
+/// tokenizer do not pair up, and the caller serves the vetted
+/// original instead of a comment cut by scores that never judged
+/// its words.
+#[cfg(any(feature = "compress", test))]
+fn reduce_token_scores(
+    word_count: usize,
+    seq: usize,
+    shape: &[i64],
+    data: &[f32],
+    word_ids: &[Option<u32>],
+) -> anyhow::Result<Vec<f32>> {
+    let seq_i64 = i64::try_from(seq).unwrap_or(i64::MAX);
+    anyhow::ensure!(
+        shape == [seq_i64] || shape == [1, seq_i64],
+        "compress model `final_scores` shape {shape:?} is not one \
+         score per token for a {seq}-token chunk"
+    );
+    anyhow::ensure!(
+        data.len() == seq,
+        "compress model `final_scores` has {} scores for a \
+         {seq}-token chunk",
+        data.len()
+    );
+    anyhow::ensure!(
+        word_ids.len() == seq,
+        "tokenizer produced {} word ids for a {seq}-token chunk",
+        word_ids.len()
+    );
+    anyhow::ensure!(
+        data.iter().all(|score| score.is_finite()),
+        "compress model `final_scores` carries a non-finite score"
+    );
+    let mut scores = vec![0.0f32; word_count];
+    let mut scored = vec![false; word_count];
+    for (token, word_id) in word_ids.iter().enumerate() {
+        let Some(word) = word_id else { continue };
+        let word = *word as usize;
+        let (Some(slot), Some(seen)) = (scores.get_mut(word), scored.get_mut(word)) else {
+            anyhow::bail!(
+                "tokenizer word id {word} is outside the \
+                 {word_count}-word chunk"
+            );
+        };
+        *slot = slot.max(data[token]);
+        *seen = true;
+    }
+    let unscored = scored.iter().filter(|seen| !**seen).count();
+    anyhow::ensure!(
+        unscored == 0,
+        "tokenizer scored no token for {unscored} of {word_count} words"
+    );
+    Ok(scores)
 }
 
 /// The Kompress model loaded from operator-named local files: the
@@ -310,20 +396,11 @@ impl Kompress {
             "input_ids" => input_ids,
             "attention_mask" => attention_mask
         ])?;
-        let (_shape, data) = outputs
+        let (shape, data) = outputs
             .get("final_scores")
             .ok_or_else(|| anyhow::anyhow!("compress model has no `final_scores` output"))?
             .try_extract_tensor::<f32>()?;
-        let mut scores = vec![0.0f32; words.len()];
-        for (token, word_id) in encoding.get_word_ids().iter().enumerate() {
-            if let Some(word) = word_id
-                && let Some(score) = data.get(token)
-                && let Some(slot) = scores.get_mut(*word as usize)
-            {
-                *slot = slot.max(*score);
-            }
-        }
-        Ok(scores)
+        reduce_token_scores(words.len(), seq, shape, data, encoding.get_word_ids())
     }
 }
 
@@ -342,19 +419,41 @@ impl CommentCompressor for Kompress {
 }
 
 /// Build the configured compressor, or `None` when the operator named
-/// no model. All three files are named together or not at all; the
-/// caller validates that before calling.
+/// no model. All three files are named together or not at all: a
+/// partial triple is an error here, at the seam itself, never a
+/// silently disabled experiment.
 ///
 /// # Errors
-/// Files are configured but this binary was built without the
-/// `compress` feature, or the model fails to load.
+/// Only some of the three files are named, files are configured but
+/// this binary was built without the `compress` feature, or the
+/// model fails to load.
 pub fn configured_compressor(
     model: Option<&Path>,
     tokenizer: Option<&Path>,
     onnxruntime: Option<&Path>,
 ) -> anyhow::Result<Option<std::sync::Arc<dyn CommentCompressor>>> {
-    let (Some(model), Some(tokenizer), Some(onnxruntime)) = (model, tokenizer, onnxruntime) else {
+    let named = [
+        ("model", model.is_some()),
+        ("tokenizer", tokenizer.is_some()),
+        ("onnxruntime", onnxruntime.is_some()),
+    ];
+    if named.iter().all(|(_, present)| !present) {
         return Ok(None);
+    }
+    if named.iter().any(|(_, present)| !present) {
+        let missing: Vec<&str> = named
+            .iter()
+            .filter(|(_, present)| !present)
+            .map(|(what, _)| *what)
+            .collect();
+        anyhow::bail!(
+            "compress model, tokenizer and onnxruntime files must be \
+             named together; missing: {}",
+            missing.join(", ")
+        );
+    }
+    let (Some(model), Some(tokenizer), Some(onnxruntime)) = (model, tokenizer, onnxruntime) else {
+        unreachable!("all three named above");
     };
     #[cfg(feature = "compress")]
     {
@@ -422,6 +521,17 @@ mod tests {
             "NOT",
             "(never)",
             "don't",
+            "don’t",
+            "can’t",
+            "won’t",
+            "isn’t",
+            "‘never’",
+            "couldn't",
+            "haven't",
+            "nothing",
+            "shan’t",
+            "needn't",
+            "no-one",
             "without",
             "cannot",
         ] {
@@ -512,9 +622,90 @@ mod tests {
     }
 
     #[test]
+    fn non_finite_scores_keep_everything() {
+        let words = ["one", "two", "three"];
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                kept_indices(&words, &[0.0, bad, 0.0]),
+                vec![0, 1, 2],
+                "a {bad} score must not drop words it did not judge"
+            );
+        }
+    }
+
+    #[test]
+    fn partially_configured_compressor_is_an_error() {
+        for (model, tokenizer, runtime) in [
+            (Some("model.onnx"), None, None),
+            (None, Some("tokenizer.json"), None),
+            (None, None, Some("libonnxruntime.so")),
+            (Some("model.onnx"), Some("tokenizer.json"), None),
+        ] {
+            let err = match configured_compressor(
+                model.map(Path::new),
+                tokenizer.map(Path::new),
+                runtime.map(Path::new),
+            ) {
+                Ok(_) => panic!("partial compress configuration must refuse"),
+                Err(err) => err,
+            };
+            assert!(
+                err.to_string().contains("named together"),
+                "partial configuration names the rule: {err}"
+            );
+        }
+    }
+
+    #[test]
     fn empty_and_single_word_texts_are_untouched() {
         assert_eq!(compress_with(&DropAll, "").expect("fake"), None);
         assert_eq!(compress_with(&DropAll, "hello").expect("fake"), None);
+    }
+
+    #[test]
+    fn token_scores_reduce_to_the_max_per_word() {
+        let scores = reduce_token_scores(
+            2,
+            4,
+            &[1, 4],
+            &[0.9, 0.2, 0.7, 0.1],
+            &[None, Some(0), Some(0), Some(1)],
+        )
+        .expect("aligned scores reduce");
+        assert_eq!(scores, vec![0.7, 0.1]);
+    }
+
+    #[test]
+    fn misaligned_token_scores_are_an_error_not_a_cut() {
+        // Short output: unscored words must not default to dropped.
+        assert!(
+            reduce_token_scores(2, 3, &[1, 3], &[0.9, 0.9], &[None, Some(0), Some(1)]).is_err(),
+            "short final_scores refuses"
+        );
+        // Long output and wrong shape refuse the same way.
+        assert!(
+            reduce_token_scores(1, 2, &[1, 2], &[0.9, 0.9, 0.9], &[Some(0), Some(0)]).is_err(),
+            "long final_scores refuses"
+        );
+        assert!(
+            reduce_token_scores(1, 2, &[2, 1], &[0.9, 0.9], &[Some(0), Some(0)]).is_err(),
+            "transposed final_scores refuses"
+        );
+        // Non-finite scores refuse.
+        assert!(
+            reduce_token_scores(1, 1, &[1], &[f32::NAN], &[Some(0)]).is_err(),
+            "NaN final_scores refuses"
+        );
+        // A word no token scored refuses, as does a word id
+        // outside the chunk.
+        assert!(
+            reduce_token_scores(2, 1, &[1], &[0.9], &[Some(0)]).is_err(),
+            "unscored word refuses"
+        );
+        assert!(
+            reduce_token_scores(1, 1, &[1], &[0.9], &[Some(7)]).is_err(),
+            "out-of-chunk word id refuses"
+        );
     }
 
     #[test]
@@ -528,7 +719,7 @@ mod tests {
     /// hundreds of megabytes and is never downloaded by a test.
     #[cfg(feature = "compress")]
     #[test]
-    #[ignore = "needs local Kompress files in BUGWARDEN_COMPRESS_TEST_MODEL,                 BUGWARDEN_COMPRESS_TEST_TOKENIZER and                 BUGWARDEN_COMPRESS_TEST_ONNXRUNTIME"]
+    #[ignore = "needs local Kompress files in BUGWARDEN_COMPRESS_TEST_*"]
     fn live_kompress_model_compresses_and_keeps_must_keep() {
         let model = std::env::var("BUGWARDEN_COMPRESS_TEST_MODEL").expect("model path");
         let tokenizer = std::env::var("BUGWARDEN_COMPRESS_TEST_TOKENIZER").expect("tokenizer path");
@@ -546,7 +737,7 @@ mod tests {
             Path::new(&runtime),
         )
         .expect("a second load reuses the loaded runtime");
-        let text = "I looked into this again this morning and I think the crash                     in main.rs does not happen on build 42 any more, although                     several people reported that it still happens sometimes                     when they open a very large number of tabs at once and                     then wait for a while before doing anything else at all";
+        let text = "I looked into this again this morning and I think the crash in main.rs does not happen on build 42 any more, although                     several people reported that it still happens sometimes                     when they open a very large number of tabs at once and then wait for a while before doing anything else at all";
         let out = kompress
             .compress(text)
             .expect("inference succeeds")

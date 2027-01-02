@@ -3591,9 +3591,6 @@ impl BugWarden {
         })
     }
 
-    /// Enable auditing. Separate from [`BugWarden::new`] so existing
-    /// construction sites (and the tests that rely on them) stay valid
-    /// with auditing off.
     /// Inject a comment compressor directly, bypassing the operator
     /// files: the test seam for the compression pipeline, whose fake
     /// scorer needs no model. Production construction goes through
@@ -3604,6 +3601,9 @@ impl BugWarden {
         self
     }
 
+    /// Enable auditing. Separate from [`BugWarden::new`] so existing
+    /// construction sites (and the tests that rely on them) stay valid
+    /// with auditing off.
     pub fn with_audit(mut self, audit: Arc<AuditState>) -> Self {
         self.audit = Some(audit);
         self
@@ -9554,7 +9554,8 @@ mod tests {
         assert!(
             guard
                 .redacted_fields
-                .contains(&"comments_compression".to_string()),
+                .iter()
+                .any(|field| field == "comments_compression"),
             "the cut is audited like a client window: {:?}",
             guard.redacted_fields
         );

@@ -1931,6 +1931,9 @@ clap derive `Cli`, with env fallbacks:
 | --read-only | MCP_READ_ONLY | false | tighten-only (I9) |
 | --policy | BUGWARDEN_POLICY | — | path to guard policy TOML; the container image presets it to /etc/bugwarden/policy.toml, so that one artifact fails closed on a missing mount instead of defaulting to allow-all (tightening only, I9) |
 | --audit-config | BUGWARDEN_AUDIT_CONFIG | — | path to audit configuration TOML, or the exact value `none` to disable the file (OTLP-only when an endpoint is set). Unset with no OTLP endpoint writes no stream; an endpoint with no file decision, or `none` with no endpoint, is a startup error |
+| --compress-model | BUGWARDEN_COMPRESS_MODEL | — | local Kompress ONNX model file for optional comment compression (experiment, issue #396); named together with --compress-tokenizer and --compress-onnxruntime or not at all, and the binary must be built with the `compress` cargo feature; never downloaded |
+| --compress-tokenizer | BUGWARDEN_COMPRESS_TOKENIZER | — | local `tokenizer.json` for the compress model; named with the other two compress paths or not at all |
+| --compress-onnxruntime | BUGWARDEN_COMPRESS_ONNXRUNTIME | — | system ONNX Runtime shared library (1.24 or newer) the compress model runs on, loaded dynamically; named with the other two compress paths or not at all |
 | --insecure-no-auth | — (deliberately) | false | serve http with no bearer gate; refuses to start together with a token (see HTTP bearer authentication) |
 | — | BUGWARDEN_HTTP_TOKEN | — | bearer token, write scope; environment only, never a flag |
 | — | BUGWARDEN_HTTP_READ_TOKEN | — | bearer token, read scope; environment only, never a flag |
