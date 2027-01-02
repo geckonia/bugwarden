@@ -28,6 +28,11 @@ required-features = ["gen"]
 
 [features]
 gen = ["dep:clap_complete", "dep:clap_mangen"]
+# Optional Kompress comment compression (issue #396). Off by default:
+# a stock build carries no ONNX Runtime dependency at all. Enabling it
+# still compresses nothing until the operator names local model files
+# and a call asks with `compress: true`.
+compress = ["dep:ort", "dep:tokenizers"]
 
 [lints]
 workspace = true
@@ -77,6 +82,22 @@ sha2 = "0.11"
 subtle = "2.6"
 thiserror = "2"
 toml = "1.1"
+
+# Kompress inference (issue #396), behind the `compress` feature only.
+# `load-dynamic` + `api-24`: nothing is downloaded or linked at build
+# time (the default `download-binaries` would fetch a prebuilt ONNX
+# Runtime), and the operator's system `libonnxruntime` (1.24 or newer,
+# which the int8 model's MatMulNBits op needs) is loaded at startup
+# from the path they name. Pinned exactly: ort has no stable 2.0 yet
+# and its API moves between release candidates.
+ort = { version = "=2.0.0-rc.15", default-features = false, optional = true, features = [
+    "std",
+    "load-dynamic",
+    "api-24",
+] }
+# The ModernBERT tokenizer for the same experiment. No `http` feature:
+# the tokenizer is an operator-named local file, never fetched.
+tokenizers = { version = "0.23", default-features = false, optional = true, features = ["onig"] }
 
 clap = { version = "4", features = ["derive", "env"] }
 clap_complete = { version = "4", optional = true }

@@ -61,7 +61,9 @@ jobs:
       # items because most of this repo's prose is on them.
       # --all-targets skips bins whose required-features are off, so the
       # asset generator rides the extra clippy/doc legs of the same
-      # rust-checks call. Neither doc leg reaches main.rs: default
+      # rust-checks call; the `compress` feature's inference code is
+      # cfg'd out of every default leg, so it rides the same extra
+      # legs plus an extra test run, or it merges uncompiled. Neither doc leg reaches main.rs: default
       # target selection skips the `bugwarden` bin because it shares
       # the lib's name, and --bins would collide on the lib's doc
       # output path. main.rs stays human-reviewed.
@@ -77,8 +79,9 @@ jobs:
           checks: fmt,clippy,doc,test,doctest
           fmt-args: --check
           clippy-args: --workspace --all-targets -- -D warnings
-          extra-clippy-args: -p bugwarden --features gen --all-targets -- -D warnings
-          extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
+          extra-clippy-args: -p bugwarden --features gen,compress --all-targets -- -D warnings
+          extra-doc-args: -p bugwarden --features gen,compress --no-deps --document-private-items --locked
+          extra-test-args: -p bugwarden --features compress
       # The small legs below run as steps in this job after the
       # Rust checks, on the same checkout, toolchain and cache.
       # Toolchain and design-stamp drift: two checks, one
@@ -327,9 +330,12 @@ jobs:
           cache: "false"
           checks: clippy,doc,test
           clippy-args: --workspace --all-targets -- -D warnings
-          # The generator doc leg rides the same call as the
-          # extra doc leg; beta carries no generator clippy leg.
-          extra-doc-args: -p bugwarden --features gen --no-deps --document-private-items --locked
+          # The generator and the `compress` feature ride the extra
+          # legs, as in the stable job: a beta break in either is
+          # exactly what this job exists to surface early.
+          extra-clippy-args: -p bugwarden --features gen,compress --all-targets -- -D warnings
+          extra-doc-args: -p bugwarden --features gen,compress --no-deps --document-private-items --locked
+          extra-test-args: -p bugwarden --features compress
 
   rust-msrv:
     name: ${{ github.event.pull_request.draft && 'rust-msrv (draft)' || 'rust-msrv' }}
@@ -394,7 +400,7 @@ jobs:
           # Own Cache cargo step above; the shared cache stays off.
           cache: "false"
           checks: check
-          extra-check-args: -p bugwarden --features gen --all-targets --locked
+          extra-check-args: -p bugwarden --features gen,compress --all-targets --locked
 
   changes:
     # Gate for the docker job: a full image build on every PR would be the
