@@ -40,6 +40,7 @@ use rmcp::{
 use serde_json::{Value, json};
 
 use crate::audit::{self, AuditCell, AuditState, FailMode, TransportKind, Verdict};
+use crate::compress::{CommentCompressor, configured_compressor};
 use crate::config::{Cli, KeyCustody, Transport};
 use crate::http_auth::{self, Scope};
 use crate::stdio::BoundedLines;
@@ -2932,6 +2933,15 @@ pub struct BugCommentsParams {
     /// carries a `text_truncated` marker with shown/total character counts.
     #[serde(default)]
     pub max_comment_chars: Option<u32>,
+    /// Compress each comment's text with the operator's local Kompress
+    /// model (issue #396 experiment): words the model scores as
+    /// droppable are removed, the rest keep their order, and a cut
+    /// comment carries a `text_compressed` marker with original/kept
+    /// character counts. Off unless asked, and refused when the
+    /// operator configured no model. Lossy — re-read without it for
+    /// the exact text.
+    #[serde(default)]
+    pub compress: bool,
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -3395,6 +3405,11 @@ pub struct BugWarden {
     /// Calls currently in flight, for the shutdown path to flush before
     /// exiting. Shared by every clone, like the audit state itself.
     abandoned: Arc<AbandonedRegistry>,
+    /// The operator-configured comment compressor (issue #396), or
+    /// `None` — the default — when no model files are named. A call
+    /// asking to compress without one is refused before any guard
+    /// assessment, so the refusal says nothing about the bug (I2).
+    compressor: Option<Arc<dyn CommentCompressor>>,
 }
 
 /// Per-call guard context: the request's API key, the caller identity
@@ -3552,6 +3567,16 @@ impl BugWarden {
         if !guard.policy.global.allow_moves {
             tool_router.remove_route("move_bug");
         }
+        // The compress experiment (issue #396): resolved once, here,
+        // so a half-named or unloadable model fails startup instead
+        // of the first call that asks. Unconfigured is the default
+        // and costs nothing.
+        let compressor = match cfg.compress_paths()? {
+            Some((model, tokenizer, onnxruntime)) => {
+                configured_compressor(Some(model), Some(tokenizer), Some(onnxruntime))?
+            }
+            None => None,
+        };
         Ok(Self {
             cfg,
             guard,
@@ -3562,12 +3587,23 @@ impl BugWarden {
             enforce_scopes: false,
             fields: Arc::default(),
             abandoned: Arc::new(AbandonedRegistry::default()),
+            compressor,
         })
     }
 
     /// Enable auditing. Separate from [`BugWarden::new`] so existing
     /// construction sites (and the tests that rely on them) stay valid
     /// with auditing off.
+    /// Inject a comment compressor directly, bypassing the operator
+    /// files: the test seam for the compression pipeline, whose fake
+    /// scorer needs no model. Production construction goes through
+    /// [`BugWarden::new`] and the `--compress-*` paths only.
+    #[cfg(test)]
+    pub(crate) fn with_compressor(mut self, compressor: Arc<dyn CommentCompressor>) -> Self {
+        self.compressor = Some(compressor);
+        self
+    }
+
     pub fn with_audit(mut self, audit: Arc<AuditState>) -> Self {
         self.audit = Some(audit);
         self
@@ -4178,7 +4214,7 @@ impl BugWarden {
     }
 
     #[tool(
-        description = "Returns the comments of given bug id. Private comments are not included by default but can be explicitly requested (subject to server policy). new_since allows filtering comments newer than the given date. For large threads, window with head (first N — comment 0 is the report) and tail (last N), and/or cap each comment's text with max_comment_chars characters; when any of the three is set, the response is an object {comments, truncation: {omitted_comments, shown_comments}} instead of a bare array.",
+        description = "Returns the comments of given bug id. Private comments are not included by default but can be explicitly requested (subject to server policy). new_since allows filtering comments newer than the given date. For large threads, window with head (first N — comment 0 is the report) and tail (last N), and/or cap each comment's text with max_comment_chars characters; when any of the three is set, the response is an object {comments, truncation: {omitted_comments, shown_comments}} instead of a bare array. compress: true additionally drops low-salience words from each comment's text with the operator's local model (lossy; a cut comment carries a text_compressed size marker) and is refused when no model is configured.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn bug_comments(
@@ -4190,8 +4226,19 @@ impl BugWarden {
             id = p.id,
             include_private = p.include_private,
             new_since = ?p.new_since,
+            compress = p.compress,
             "tool: bug_comments"
         );
+        // Zero-request refusal, before the key and the guard: whether
+        // compression is configured is operator state, the same answer
+        // for a denied, nonexistent or readable bug, so it cannot be
+        // an existence oracle (I2) and costs no upstream request.
+        if p.compress && self.compressor.is_none() {
+            note_refused(&ctx);
+            return Ok(err_text(
+                "Comment compression is not configured on this server",
+            ));
+        }
         let key = self.api_key(&ctx)?;
         let scope = CallScope::new(self, &key, &ctx);
         Ok(self
@@ -4204,6 +4251,7 @@ impl BugWarden {
                     head: p.head,
                     tail: p.tail,
                     max_comment_chars: p.max_comment_chars,
+                    compress: p.compress,
                 },
             )
             .await)
@@ -9256,7 +9304,7 @@ mod tests {
         mock_uri: &str,
         audit: Option<Arc<AuditState>>,
     ) -> RunningService<RoleClient, ()> {
-        mcp_client_routed(policy, mock_uri, audit, false).await
+        mcp_client_routed(policy, mock_uri, audit, false, None).await
     }
 
     /// [`mcp_client`], optionally with [`panic_probe_route`] added to the
@@ -9267,6 +9315,7 @@ mod tests {
         mock_uri: &str,
         audit: Option<Arc<AuditState>>,
         panic_probe: bool,
+        compressor: Option<Arc<dyn CommentCompressor>>,
     ) -> RunningService<RoleClient, ()> {
         let cfg: Arc<Cli> = Arc::new(pinned(&[
             "bugwarden",
@@ -9285,6 +9334,9 @@ mod tests {
         let mut server = BugWarden::new(cfg, guard, bz).expect("server must build");
         if let Some(audit) = audit {
             server = server.with_audit(audit);
+        }
+        if let Some(compressor) = compressor {
+            server = server.with_compressor(compressor);
         }
         if panic_probe {
             server.tool_router.add_route(panic_probe_route());
@@ -9385,6 +9437,127 @@ mod tests {
             })))
             .mount(mock)
             .await;
+    }
+
+    /// A compressor whose model drops every word it may: what
+    /// survives is exactly the must-keep layer.
+    struct DropAllCompressor;
+
+    impl CommentCompressor for DropAllCompressor {
+        fn compress(&self, text: &str) -> anyhow::Result<Option<crate::compress::CompressedText>> {
+            struct DropAll;
+            impl crate::compress::WordScorer for DropAll {
+                fn score_words(&self, words: &[&str]) -> anyhow::Result<Vec<f32>> {
+                    Ok(vec![0.0; words.len()])
+                }
+            }
+            crate::compress::compress_with(&DropAll, text)
+        }
+    }
+
+    #[tokio::test]
+    async fn compress_without_a_configured_model_is_refused_before_upstream() {
+        let mock = MockServer::start().await;
+        mount_bug7(&mock).await;
+        let client = mcp_client("", &mock.uri(), None).await;
+        for id in [7, 999] {
+            let result = call(
+                &client,
+                "bug_comments",
+                json!({ "id": id, "compress": true }),
+            )
+            .await;
+            assert!(is_error(&result), "unconfigured compress is refused");
+            assert_eq!(
+                text_of(&result),
+                "Comment compression is not configured on this server",
+                "the same refusal for a readable and an unknown bug (I2)"
+            );
+        }
+        assert_eq!(
+            mock.received_requests().await.unwrap().len(),
+            0,
+            "the refusal is zero-request"
+        );
+    }
+
+    #[tokio::test]
+    async fn compress_true_cuts_after_the_private_filter_and_marks_sizes() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "7"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "bugs": [world_bug(7)] })),
+            )
+            .mount(&mock)
+            .await;
+        let public = "the crash in main.rs does not happen on build 42 today";
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/7/comment"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "bugs": { "7": { "comments": [
+                    { "id": 1, "bug_id": 7, "is_private": false, "text": public },
+                    { "id": 2, "bug_id": 7, "is_private": true,
+                      "text": "secret words 999 must not surface" },
+                ] } }
+            })))
+            .mount(&mock)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let (audit, audit_path) = audit_state(dir.path(), FailMode::Open);
+        let client = mcp_client_routed(
+            "",
+            &mock.uri(),
+            Some(audit),
+            false,
+            Some(Arc::new(DropAllCompressor)),
+        )
+        .await;
+
+        // Default off: no compress param, original text, no marker,
+        // even with a compressor configured.
+        let plain = call(&client, "bug_comments", json!({ "id": 7 })).await;
+        let parsed: Value = serde_json::from_str(&text_of(&plain)).expect("JSON");
+        assert_eq!(parsed[0]["text"], public);
+        assert!(parsed[0].get("text_compressed").is_none());
+
+        let cut = call(
+            &client,
+            "bug_comments",
+            json!({ "id": 7, "compress": true }),
+        )
+        .await;
+        let parsed: Value = serde_json::from_str(&text_of(&cut)).expect("JSON");
+        let comments = parsed.as_array().expect("bare array, no envelope");
+        assert_eq!(
+            comments.len(),
+            1,
+            "private comment filtered before compression (I5)"
+        );
+        assert_eq!(comments[0]["text"], "main.rs not 42");
+        assert_eq!(
+            comments[0]["text_compressed"],
+            json!({
+                "original_chars": public.chars().count(),
+                "kept_chars": "main.rs not 42".chars().count(),
+            })
+        );
+        assert!(
+            !text_of(&cut).contains("secret"),
+            "nothing private surfaces"
+        );
+
+        let events = read_audit_events(&audit_path);
+        let calls = tool_calls(&events);
+        let guard = calls[1].guard.as_ref().expect("guard record");
+        assert!(
+            guard
+                .redacted_fields
+                .contains(&"comments_compression".to_string()),
+            "the cut is audited like a client window: {:?}",
+            guard.redacted_fields
+        );
     }
 
     #[tokio::test]
@@ -10437,7 +10610,7 @@ mod tests {
     async fn a_panicking_handler_is_answered_and_recorded_once() {
         let dir = tempfile::tempdir().unwrap();
         let (audit, audit_path) = audit_state(dir.path(), FailMode::Open);
-        let client = mcp_client_routed("", NO_BUGZILLA, Some(Arc::clone(&audit)), true).await;
+        let client = mcp_client_routed("", NO_BUGZILLA, Some(Arc::clone(&audit)), true, None).await;
 
         let err = panic_probe_error(&client).await;
         assert_panic_reply(&err);
@@ -10463,7 +10636,7 @@ mod tests {
     async fn a_panicking_handler_answers_the_same_with_auditing_off() {
         // The `audit: None` constructor path: a different dispatch site,
         // and it must answer byte-identically to the audited one.
-        let client = mcp_client_routed("", NO_BUGZILLA, None, true).await;
+        let client = mcp_client_routed("", NO_BUGZILLA, None, true, None).await;
         let err = panic_probe_error(&client).await;
         assert_panic_reply(&err);
         let served = call(&client, "mcp_server_info", json!({})).await;
@@ -10490,7 +10663,7 @@ mod tests {
             .expect("a current-thread runtime");
         let (_, logs) = crate::testlog::capture_logs(|| {
             rt.block_on(async {
-                let client = mcp_client_routed("", NO_BUGZILLA, None, true).await;
+                let client = mcp_client_routed("", NO_BUGZILLA, None, true, None).await;
                 assert_panic_reply(&panic_probe_error(&client).await);
             });
         });

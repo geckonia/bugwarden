@@ -9,6 +9,7 @@
 //! API carries no stability promise of its own.
 
 pub mod audit;
+pub mod compress;
 pub mod config;
 pub mod http_auth;
 pub mod http_session;

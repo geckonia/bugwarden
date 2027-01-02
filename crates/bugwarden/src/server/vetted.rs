@@ -219,6 +219,10 @@ pub(crate) struct CommentWindow {
     pub tail: Option<u32>,
     /// Cap each comment's text at this many characters.
     pub max_comment_chars: Option<u32>,
+    /// Compress each shown comment's text with the configured model
+    /// (issue #396). Applied after windowing and the cap, last of
+    /// all; does not by itself open the truncation envelope.
+    pub compress: bool,
 }
 
 /// Note a `Refused` verdict on the scope's audit cell, if any: the
@@ -664,16 +668,14 @@ impl BugWarden {
             Ok(scrubbed) => scrubbed,
             Err(answer) => return answer,
         };
-        // Windowing runs LAST, on the post-filter, post-scrub list
-        // (I5/I14): omitted_comments counts only comments the client
-        // may see, so it can never leak that a private comment
-        // exists. Without any windowing param the response stays the
-        // bare array it always was.
+        // Windowing runs on the post-filter, post-scrub list (I5/I14):
+        // omitted_comments counts only comments the client may see, so
+        // it can never leak that a private comment exists. Without any
+        // windowing param the response stays the bare array it always
+        // was; compression alone does not open the envelope either,
+        // its marker rides on each cut comment.
         let windowing =
             window.head.is_some() || window.tail.is_some() || window.max_comment_chars.is_some();
-        if !windowing {
-            return serve(Vetted::json(Value::Array(scrubbed)));
-        }
         let (mut comments, omitted) = if window.head.is_some() || window.tail.is_some() {
             window_list(scrubbed, window.head, window.tail)
         } else {
@@ -689,6 +691,20 @@ impl BugWarden {
         {
             cell.note_redacted_client_window("comments_window");
         }
+        // Compression runs last of all, per shown comment, on text
+        // that already passed I5 and I14 — it can only drop words
+        // from what the client was already going to be shown.
+        let (comments, cut) = if window.compress {
+            self.compress_comments(comments).await
+        } else {
+            (comments, false)
+        };
+        if cut && let Some(cell) = scope.audit() {
+            cell.note_redacted_client_window("comments_compression");
+        }
+        if !windowing {
+            return serve(Vetted::json(Value::Array(comments)));
+        }
         let shown = comments.len();
         serve(Vetted::json(json!({
             "comments": comments,
@@ -697,6 +713,73 @@ impl BugWarden {
                 "shown_comments": shown,
             },
         })))
+    }
+
+    /// Compress each comment's `text` with the configured model
+    /// (issue #396), returning the comments and whether any was cut.
+    /// A cut comment gains a sibling `text_compressed` marker with
+    /// original/kept character counts — never an in-text marker,
+    /// which free-form comment text would absorb. Inference is
+    /// synchronous CPU work, so it runs on a blocking thread, never
+    /// a Tokio worker. A failed or panicking inference serves that
+    /// comment's original text: it already passed every guard, and
+    /// the absent marker tells the client it was not cut.
+    async fn compress_comments(&self, comments: Vec<Value>) -> (Vec<Value>, bool) {
+        let Some(compressor) = self.compressor.clone() else {
+            // The handler refuses `compress: true` before the guard
+            // when nothing is configured; reaching here unconfigured
+            // would be a wiring bug, and serving the vetted original
+            // is the safe side of it.
+            return (comments, false);
+        };
+        // Kept for the join-failure arm below: serving the vetted
+        // originals beats serving nothing.
+        let fallback = comments.clone();
+        let joined = tokio::task::spawn_blocking(move || {
+            let mut comments = comments;
+            let mut cut = false;
+            for comment in &mut comments {
+                let Some(obj) = comment.as_object_mut() else {
+                    continue;
+                };
+                let Some(text) = obj.get("text").and_then(Value::as_str).map(str::to_owned)
+                else {
+                    continue;
+                };
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    compressor.compress(&text)
+                }));
+                match outcome {
+                    Ok(Ok(Some(compressed))) => {
+                        obj.insert("text".to_string(), Value::String(compressed.text));
+                        obj.insert(
+                            "text_compressed".to_string(),
+                            json!({
+                                "original_chars": compressed.original_chars,
+                                "kept_chars": compressed.kept_chars,
+                            }),
+                        );
+                        cut = true;
+                    }
+                    Ok(Ok(None)) => {}
+                    Ok(Err(e)) => {
+                        tracing::warn!(error = ?QuotedError(&e), "comment compression failed; serving original text");
+                    }
+                    Err(_) => {
+                        tracing::warn!("comment compression panicked; serving original text");
+                    }
+                }
+            }
+            (comments, cut)
+        })
+        .await;
+        match joined {
+            Ok(result) => result,
+            Err(e) => {
+                tracing::warn!(error = ?e, "comment compression task failed to join");
+                (fallback, false)
+            }
+        }
     }
 
     /// The summarize_bug pipeline: the shared comment pipeline with

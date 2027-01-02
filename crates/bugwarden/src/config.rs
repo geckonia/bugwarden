@@ -125,6 +125,32 @@ pub struct Cli {
     /// BUGWARDEN_HTTP_TOKEN / BUGWARDEN_HTTP_READ_TOKEN in the environment.
     #[arg(long)]
     pub insecure_no_auth: bool,
+
+    /// Path to a local Kompress ONNX model file for optional comment
+    /// compression (issue #396). Environment variable
+    /// BUGWARDEN_COMPRESS_MODEL can also be used. All three compress
+    /// paths must be named together, the binary must be built with
+    /// the `compress` cargo feature, and a call must still ask with
+    /// `compress: true`; naming a model enables nothing by itself.
+    /// The server never downloads the model.
+    #[arg(long, env = "BUGWARDEN_COMPRESS_MODEL", value_hint = clap::ValueHint::FilePath)]
+    pub compress_model: Option<PathBuf>,
+
+    /// Path to the local `tokenizer.json` for the compress model.
+    /// Environment variable BUGWARDEN_COMPRESS_TOKENIZER can also be
+    /// used. Named together with --compress-model and
+    /// --compress-onnxruntime, or not at all.
+    #[arg(long, env = "BUGWARDEN_COMPRESS_TOKENIZER", value_hint = clap::ValueHint::FilePath)]
+    pub compress_tokenizer: Option<PathBuf>,
+
+    /// Path to the system ONNX Runtime shared library
+    /// (`libonnxruntime.so` / `.dylib`, version 1.24 or newer) the
+    /// compress model runs on. Environment variable
+    /// BUGWARDEN_COMPRESS_ONNXRUNTIME can also be used. Named
+    /// together with --compress-model and --compress-tokenizer, or
+    /// not at all.
+    #[arg(long, env = "BUGWARDEN_COMPRESS_ONNXRUNTIME", value_hint = clap::ValueHint::FilePath)]
+    pub compress_onnxruntime: Option<PathBuf>,
 }
 
 /// Manual impl so the startup key can never reach a log or error through a
@@ -145,6 +171,9 @@ impl std::fmt::Debug for Cli {
             .field("policy", &self.policy)
             .field("audit_config", &self.audit_config)
             .field("insecure_no_auth", &self.insecure_no_auth)
+            .field("compress_model", &self.compress_model)
+            .field("compress_tokenizer", &self.compress_tokenizer)
+            .field("compress_onnxruntime", &self.compress_onnxruntime)
             .finish()
     }
 }
@@ -171,6 +200,31 @@ pub enum KeyCustody {
 }
 
 impl Cli {
+    /// The compress model files the operator named: all three paths,
+    /// or `None` when none is named. Naming some but not all is a
+    /// startup error — a half-configured experiment must not silently
+    /// run uncompressed, and an empty value counts as absent, like
+    /// `BUGZILLA_API_KEY_FILE=`.
+    pub fn compress_paths(&self) -> anyhow::Result<Option<(&Path, &Path, &Path)>> {
+        fn named(path: &Option<PathBuf>) -> Option<&Path> {
+            path.as_deref().filter(|p| !p.as_os_str().is_empty())
+        }
+        match (
+            named(&self.compress_model),
+            named(&self.compress_tokenizer),
+            named(&self.compress_onnxruntime),
+        ) {
+            (None, None, None) => Ok(None),
+            (Some(model), Some(tokenizer), Some(onnxruntime)) => {
+                Ok(Some((model, tokenizer, onnxruntime)))
+            }
+            _ => anyhow::bail!(
+                "--compress-model, --compress-tokenizer and --compress-onnxruntime \
+                 must be named together, or not at all"
+            ),
+        }
+    }
+
     /// The Host authorities this deployment answers to: every
     /// `--allowed-hosts` occurrence, or `MCP_ALLOWED_HOSTS` when the flag is
     /// absent — clap takes one source, not both — split on commas so one
@@ -551,6 +605,32 @@ mod tests {
             "no warning must name the 0o600 path: {text}"
         );
         logs.assert_not_contains("test-key");
+    }
+
+    #[test]
+    fn compress_paths_are_all_three_or_none() {
+        let mut cli = base_cli("http");
+        assert_eq!(cli.compress_paths().expect("none named"), None);
+
+        cli.compress_model = Some(PathBuf::from("model.onnx"));
+        let err = cli.compress_paths().expect_err("one of three is an error");
+        assert!(err.to_string().contains("named together"), "{err}");
+
+        cli.compress_tokenizer = Some(PathBuf::from("tokenizer.json"));
+        cli.compress_onnxruntime = Some(PathBuf::from("libonnxruntime.so"));
+        let (model, tokenizer, runtime) = cli
+            .compress_paths()
+            .expect("all three")
+            .expect("configured");
+        assert_eq!(model, Path::new("model.onnx"));
+        assert_eq!(tokenizer, Path::new("tokenizer.json"));
+        assert_eq!(runtime, Path::new("libonnxruntime.so"));
+
+        // An empty value counts as absent, like BUGZILLA_API_KEY_FILE=.
+        cli.compress_model = Some(PathBuf::new());
+        cli.compress_tokenizer = Some(PathBuf::new());
+        cli.compress_onnxruntime = Some(PathBuf::new());
+        assert_eq!(cli.compress_paths().expect("all empty"), None);
     }
 
     #[test]

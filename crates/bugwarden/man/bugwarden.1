@@ -18,6 +18,9 @@ bugwarden \- MCP server for Bugzilla with operator\-controlled security guards
 [\fB\-\-policy\fR <POLICY>]
 [\fB\-\-audit\-config\fR <AUDIT_CONFIG>]
 [\fB\-\-insecure\-no\-auth\fR]
+[\fB\-\-compress\-model\fR <COMPRESS_MODEL>]
+[\fB\-\-compress\-tokenizer\fR <COMPRESS_TOKENIZER>]
+[\fB\-\-compress\-onnxruntime\fR <COMPRESS_ONNXRUNTIME>]
 [\fB\-h\fR|\fB\-\-help\fR]
 [\fB\-V\fR|\fB\-\-version\fR]
 .ie \n(.g .ds Aq \(aq
@@ -76,6 +79,15 @@ Path to the audit configuration TOML file (see examples/audit.toml). Environment
 .TP
 \fB\-\-insecure\-no\-auth\fR
 Serve the http transport without bearer authentication. Only for a trusted, isolated network: every caller that reaches the port gets the full write scope. Command line only, with no environment variable, so no ambient value can turn authentication off. Tokens are never taken from the command line either (argv is world\-readable): set BUGWARDEN_HTTP_TOKEN / BUGWARDEN_HTTP_READ_TOKEN in the environment
+.TP
+\fB\-\-compress\-model\fR \fI<COMPRESS_MODEL>\fR
+Path to a local Kompress ONNX model file for optional comment compression (issue #396). Environment variable BUGWARDEN_COMPRESS_MODEL can also be used. All three compress paths must be named together, the binary must be built with the `compress` cargo feature, and a call must still ask with `compress: true`; naming a model enables nothing by itself. The server never downloads the model
+.TP
+\fB\-\-compress\-tokenizer\fR \fI<COMPRESS_TOKENIZER>\fR
+Path to the local `tokenizer.json` for the compress model. Environment variable BUGWARDEN_COMPRESS_TOKENIZER can also be used. Named together with \-\-compress\-model and \-\-compress\-onnxruntime, or not at all
+.TP
+\fB\-\-compress\-onnxruntime\fR \fI<COMPRESS_ONNXRUNTIME>\fR
+Path to the system ONNX Runtime shared library (`libonnxruntime.so` / `.dylib`, version 1.24 or newer) the compress model runs on. Environment variable BUGWARDEN_COMPRESS_ONNXRUNTIME can also be used. Named together with \-\-compress\-model and \-\-compress\-tokenizer, or not at all
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)
@@ -137,6 +149,15 @@ Fallback for \fB\-\-policy\fR.
 .TP
 .B BUGWARDEN_AUDIT_CONFIG
 Fallback for \fB\-\-audit\-config\fR.
+.TP
+.B BUGWARDEN_COMPRESS_MODEL
+Fallback for \fB\-\-compress\-model\fR.
+.TP
+.B BUGWARDEN_COMPRESS_TOKENIZER
+Fallback for \fB\-\-compress\-tokenizer\fR.
+.TP
+.B BUGWARDEN_COMPRESS_ONNXRUNTIME
+Fallback for \fB\-\-compress\-onnxruntime\fR.
 .TP
 .B BUGWARDEN_HTTP_TOKEN
 Bearer token granting the write scope over the http transport: every tool the
